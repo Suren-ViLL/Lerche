@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "paths": {
+      "@lerche/pptx-engine": ["../pptx-engine/src/index.ts"],
+      "@lerche/pptx-engine/table-grid": ["../pptx-engine/src/table-grid.ts"],
+      "@lerche/pptx-engine/identity": ["../pptx-engine/src/identity.ts"],
+      "@lerche/pptx-engine/background-promote": ["../pptx-engine/src/background-promote.ts"],
+      "@lerche/pptx-engine/chart-subkind": ["../pptx-engine/src/chart-subkind.ts"],
+      "@lerche/pptx-render": ["../pptx-render/src/index.ts"],
+      "@lerche/docx-engine/math": ["../docx-engine/src/math.ts"]
+    }
+  },
+  "include": ["src", "../pptx-render/src/bidi-js.d.ts"]
+}

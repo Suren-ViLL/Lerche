@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.lerche.app</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>Lerche</name>
+  <summary>Local-first, pure-offline office suite — Docs, Sheets, Slides, PDF, Markdown, HTML and Whiteboard</summary>
+  <description>
+    <p>
+      Lerche is a local-first, completely offline desktop office suite. One
+      application hosts seven editors — Docs, Sheets, Slides, PDF, Markdown,
+      HTML, and Whiteboard — with zero accounts, zero telemetry, and zero
+      background services.
+    </p>
+    <ul>
+      <li>Docs: Word (.docx) editing with tracked changes, comments, visual equations, and export</li>
+      <li>Sheets: Excel (.xlsx) workbooks with formulas, charts, and a native calculation sidecar</li>
+      <li>Slides: PowerPoint (.pptx) decks with templates and presenter tools</li>
+      <li>PDF reading, markup, redaction, signing, and page operations</li>
+      <li>Markdown, HTML/MHTML preview and split editing, and Whiteboard canvas</li>
+      <li>Local-first by design: all documents stay strictly on disk, working 100% offline</li>
+    </ul>
+  </description>
+  <developer id="com.lerche">
+    <name>Lerche</name>
+  </developer>
+  <launchable type="desktop-id">com.lerche.app.desktop</launchable>
+  <url type="homepage">https://github.com/Suren-ViLL/Lerche</url>
+  <url type="bugtracker">https://github.com/Suren-ViLL/Lerche/issues</url>
+  <content_rating type="oars-1.1" />
+  <provides>
+    <mediatype type="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+    <mediatype type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+    <mediatype type="application/vnd.ms-excel.sheet.macroEnabled.12" />
+    <mediatype type="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+    <mediatype type="application/vnd.ms-excel" />
+    <mediatype type="text/csv" />
+    <mediatype type="text/tab-separated-values" />
+    <mediatype type="application/pdf" />
+    <mediatype type="text/markdown" />
+    <mediatype type="text/html" />
+  </provides>
+  <releases>
+    <release version="0.17.2" date="2026-12-29">
+      <url type="details">https://github.com/Suren-ViLL/Lerche/releases/tag/v0.17.2</url>
+    </release>
+  </releases>
+</component>

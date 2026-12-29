@@ -1,0 +1,49 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    // Pin resolution to this repo's workspace sources (avoids stale types when node_modules links point elsewhere)
+    "baseUrl": ".",
+    "paths": {
+      "@lerche/pptx-engine": ["../../packages/pptx-engine/src/index.ts"],
+      "@lerche/pptx-engine/table-grid": ["../../packages/pptx-engine/src/table-grid.ts"],
+      "@lerche/pptx-engine/identity": ["../../packages/pptx-engine/src/identity.ts"],
+      "@lerche/pptx-engine/named-action": ["../../packages/pptx-engine/src/named-action.ts"],
+      "@lerche/pptx-engine/transition-kinds": [
+        "../../packages/pptx-engine/src/transition-kinds.ts"
+      ],
+      "@lerche/pptx-engine/background-promote": [
+        "../../packages/pptx-engine/src/background-promote.ts"
+      ],
+      "@lerche/pptx-engine/chart-subkind": ["../../packages/pptx-engine/src/chart-subkind.ts"],
+      "@lerche/pptx-ops": ["../../packages/pptx-ops/src/index.ts"],
+      "@lerche/pptx-ops/op-docs": ["../../packages/pptx-ops/src/op-docs.ts"],
+      "@lerche/pptx-ops/font-size": ["../../packages/pptx-ops/src/font-size.ts"],
+      "@lerche/pptx-render": ["../../packages/pptx-render/src/index.ts"],
+      "@lerche/pipelines/slides": ["../../packages/pipelines/src/slides/index.ts"],
+      "@lerche/pipelines/slides/layout-audit": [
+        "../../packages/pipelines/src/slides/layout-audit.ts"
+      ],
+      "@lerche/pipelines/slides/design-parts": [
+        "../../packages/pipelines/src/slides/design-parts.ts"
+      ],
+      "@lerche/pipelines/slides/prompts": ["../../packages/pipelines/src/slides/prompts.ts"],
+      "@lerche/pipelines/slides/page-patch": [
+        "../../packages/pipelines/src/slides/page-patch.ts"
+      ],
+      "@lerche/pipelines/slides/deck-style": [
+        "../../packages/pipelines/src/slides/deck-style.ts"
+      ],
+      "@lerche/pipelines/slides/outline": ["../../packages/pipelines/src/slides/outline.ts"],
+      "@lerche/pipelines/slides/font-resolve": [
+        "../../packages/pipelines/src/slides/font-resolve.ts"
+      ],
+      "@lerche/docx-engine/metafile": ["../../packages/docx-engine/src/metafile.ts"],
+      "@lerche/docx-engine/math": ["../../packages/docx-engine/src/math.ts"],
+      "@lerche/electron-utils": ["../../packages/electron-utils/src/index.ts"]
+    }
+  },
+  "include": ["src", "tests", "electron.vite.config.ts", "vitest.config.ts"]
+}

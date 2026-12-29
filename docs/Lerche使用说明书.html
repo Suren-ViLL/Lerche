@@ -1,0 +1,1219 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lerche 使用说明书 · v0.17.2（Windows 离线版）</title>
+  <style>
+    :root {
+      --accent: #096958;
+      --accent-soft: #e6f3f0;
+      --accent-border: #b8ddd5;
+      --blue: #1a5fc9;
+      --blue-soft: #eaf1fd;
+      --amber: #9a5200;
+      --amber-soft: #fdf3e3;
+      --purple: #6b46c1;
+      --purple-soft: #f2edfe;
+      --page-bg: #f3f5f6;
+      --surface: #ffffff;
+      --surface-subtle: #f7f9fa;
+      --surface-hover: #eef2f4;
+      --ink: #161a1d;
+      --ink-secondary: #49525a;
+      --ink-muted: #6c7680;
+      --border: #dde2e7;
+      --border-strong: #c8d0d8;
+      --code-bg: #f1f4f7;
+      --kbd-bg: #ffffff;
+      --kbd-shadow: #c9d1d9;
+      --shadow-card: 0 1px 3px rgba(16, 24, 40, 0.05), 0 8px 24px -12px rgba(16, 24, 40, 0.08);
+      --svg-bg: #fbfcfd;
+      --svg-box: #ffffff;
+      --svg-muted: #f1f4f7;
+      --radius: 12px;
+      --radius-sm: 8px;
+      --font-sans: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'Cascadia Mono', 'SF Mono', Consolas, 'Courier New', monospace;
+    }
+
+    [data-theme='dark'] {
+      --accent: #38b89d;
+      --accent-soft: rgba(56, 184, 157, 0.14);
+      --accent-border: rgba(56, 184, 157, 0.34);
+      --blue: #6aa6ff;
+      --blue-soft: rgba(106, 166, 255, 0.14);
+      --amber: #f3b25a;
+      --amber-soft: rgba(243, 178, 90, 0.14);
+      --purple: #b794f6;
+      --purple-soft: rgba(183, 148, 246, 0.16);
+      --page-bg: #121518;
+      --surface: #191d22;
+      --surface-subtle: #20252b;
+      --surface-hover: #272d35;
+      --ink: #edf1f5;
+      --ink-secondary: #b7c1cb;
+      --ink-muted: #8b96a3;
+      --border: #2b323b;
+      --border-strong: #3b444f;
+      --code-bg: #232931;
+      --kbd-bg: #232931;
+      --kbd-shadow: #0d1013;
+      --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.38);
+      --svg-bg: #161a1f;
+      --svg-box: #20262d;
+      --svg-muted: #262d36;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme='light']):not([data-theme='dark']) {
+        --accent: #38b89d;
+        --accent-soft: rgba(56, 184, 157, 0.14);
+        --accent-border: rgba(56, 184, 157, 0.34);
+        --blue: #6aa6ff;
+        --blue-soft: rgba(106, 166, 255, 0.14);
+        --amber: #f3b25a;
+        --amber-soft: rgba(243, 178, 90, 0.14);
+        --purple: #b794f6;
+        --purple-soft: rgba(183, 148, 246, 0.16);
+        --page-bg: #121518;
+        --surface: #191d22;
+        --surface-subtle: #20252b;
+        --surface-hover: #272d35;
+        --ink: #edf1f5;
+        --ink-secondary: #b7c1cb;
+        --ink-muted: #8b96a3;
+        --border: #2b323b;
+        --border-strong: #3b444f;
+        --code-bg: #232931;
+        --kbd-bg: #232931;
+        --kbd-shadow: #0d1013;
+        --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.38);
+        --svg-bg: #161a1f;
+        --svg-box: #20262d;
+        --svg-muted: #262d36;
+      }
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      line-height: 1.72;
+      color: var(--ink);
+      background: var(--page-bg);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Top editorial accent bar */
+    .top-accent {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: var(--accent);
+      z-index: 60;
+    }
+
+    /* Sticky header bar */
+    .topbar {
+      position: sticky;
+      top: 3px;
+      z-index: 50;
+      background: color-mix(in srgb, var(--surface) 92%, transparent);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 10px 24px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--ink);
+      text-decoration: none;
+      letter-spacing: -0.01em;
+    }
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      background: var(--accent);
+      display: inline-block;
+    }
+    .ver-pill {
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent-border);
+    }
+    .topbar-spacer { flex: 1; min-width: 12px; }
+    .search-box {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .search-box input {
+      width: 220px;
+      max-width: 44vw;
+      height: 32px;
+      padding: 0 10px 0 30px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--ink);
+      font: inherit;
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .search-box input:focus {
+      border-color: var(--accent);
+      background: var(--surface);
+    }
+    .search-box svg {
+      position: absolute;
+      left: 9px;
+      width: 14px;
+      height: 14px;
+      color: var(--ink-muted);
+      pointer-events: none;
+    }
+    .tool-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-secondary);
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
+      white-space: nowrap;
+    }
+    .tool-btn:hover {
+      background: var(--surface-hover);
+      color: var(--ink);
+      border-color: var(--border-strong);
+    }
+
+    /* Two-column editorial layout */
+    .shell {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 24px 24px 72px;
+      display: grid;
+      grid-template-columns: 236px minmax(0, 1fr);
+      gap: 28px;
+      align-items: start;
+    }
+
+    /* Sticky left navigation */
+    .toc {
+      position: sticky;
+      top: 68px;
+      max-height: calc(100vh - 88px);
+      overflow-y: auto;
+      padding: 14px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-card);
+    }
+    .toc-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      padding: 2px 10px 10px;
+    }
+    .toc a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      margin: 1px 0;
+      border-radius: 7px;
+      color: var(--ink-secondary);
+      text-decoration: none;
+      font-size: 13px;
+      line-height: 1.38;
+      transition: background 0.12s, color 0.12s;
+    }
+    .toc a:hover {
+      background: var(--surface-hover);
+      color: var(--ink);
+    }
+    .toc a.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .toc-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      min-width: 20px;
+    }
+    .toc a.active .toc-num { color: var(--accent); }
+
+    /* Main content column */
+    .doc {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* Hero banner */
+    .hero {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--accent);
+      border-radius: var(--radius);
+      padding: 28px 30px 24px;
+      box-shadow: var(--shadow-card);
+    }
+    .hero-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: clamp(24px, 3vw, 31px);
+      line-height: 1.24;
+      letter-spacing: -0.02em;
+    }
+    .hero-lead {
+      margin: 0 0 18px;
+      color: var(--ink-secondary);
+      font-size: 15px;
+      max-width: 78ch;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .kpi {
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+    }
+    .kpi-val {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.25;
+    }
+    .kpi-lbl {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-top: 3px;
+    }
+
+    /* Section cards */
+    section.chapter {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px 28px;
+      box-shadow: var(--shadow-card);
+      scroll-margin-top: 68px;
+    }
+    .chapter.search-hidden { display: none; }
+    .chap-head {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .chap-tag {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+    h2 {
+      margin: 0;
+      font-size: 20px;
+      line-height: 1.3;
+      letter-spacing: -0.015em;
+    }
+    h3 {
+      margin: 20px 0 8px;
+      font-size: 15.5px;
+      line-height: 1.4;
+      color: var(--ink);
+    }
+    p { margin: 0 0 11px; color: var(--ink-secondary); }
+    p strong, li strong { color: var(--ink); }
+    ul, ol { margin: 6px 0 14px; padding-left: 22px; color: var(--ink-secondary); }
+    li { margin: 5px 0; }
+
+    /* Callouts */
+    .callout {
+      padding: 13px 16px;
+      border-radius: var(--radius-sm);
+      border-left: 3.5px solid var(--accent);
+      background: var(--accent-soft);
+      margin: 14px 0;
+      font-size: 13.8px;
+      color: var(--ink);
+    }
+    .callout.tip { border-left-color: var(--blue); background: var(--blue-soft); }
+    .callout.warn { border-left-color: var(--amber); background: var(--amber-soft); }
+    .callout strong { color: var(--ink); }
+
+    /* Feature cards inside chapters */
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin: 14px 0;
+    }
+    .mini-card {
+      padding: 14px 16px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+    }
+    .mini-card h4 {
+      margin: 0 0 6px;
+      font-size: 14px;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .mini-card p { margin: 0; font-size: 13.3px; }
+
+    /* Inline code & keyboard keys */
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.87em;
+      padding: 1.5px 5px;
+      border-radius: 5px;
+      background: var(--code-bg);
+      color: var(--ink);
+      border: 1px solid var(--border);
+    }
+    kbd {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.2;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: var(--kbd-bg);
+      color: var(--ink);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 1.5px 0 var(--kbd-shadow);
+      vertical-align: 1px;
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      margin: 14px 0;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+    th, td {
+      text-align: left;
+      padding: 9px 13px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: none; }
+    th {
+      background: var(--surface-subtle);
+      color: var(--ink);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    td { color: var(--ink-secondary); }
+
+    /* Diagrams */
+    .diagram-box {
+      margin: 16px 0;
+      padding: 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--svg-bg);
+      overflow-x: auto;
+    }
+    .diagram-box svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      min-width: 600px;
+    }
+    .diagram-cap {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--ink-muted);
+      text-align: center;
+    }
+
+    /* Module pills */
+    .mod-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin: 12px 0;
+    }
+    .mod-pill {
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--ink);
+    }
+
+    .footer-note {
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+      padding: 12px 0 0;
+    }
+
+    /* Mobile / narrow screens */
+    @media (max-width: 920px) {
+      .shell {
+        grid-template-columns: 1fr;
+        padding: 16px 14px 56px;
+        gap: 16px;
+      }
+      .toc {
+        position: static;
+        max-height: none;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 10px;
+      }
+      .toc-title { width: 100%; padding-bottom: 6px; }
+      .toc a { padding: 4px 9px; font-size: 12.5px; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .card-grid { grid-template-columns: 1fr; }
+      section.chapter { padding: 18px 16px; }
+      .hero { padding: 20px 18px; }
+    }
+
+    /* Print / PDF export styling */
+    @page {
+      size: A4;
+      margin: 14mm 12mm;
+    }
+    @media print {
+      .top-accent, .topbar, .toc { display: none !important; }
+      body { background: #ffffff; color: #111111; font-size: 11.5pt; }
+      .shell { display: block; max-width: none; padding: 0; }
+      .hero, section.chapter {
+        box-shadow: none;
+        border: 1px solid #d5dbe1;
+        break-inside: avoid-page;
+        margin-bottom: 14px;
+      }
+      .diagram-box, .table-wrap, .callout { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="top-accent" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#top">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>Lerche 使用说明书</span>
+      </a>
+      <span class="ver-pill">v0.17.2 · Windows 离线版</span>
+      <div class="topbar-spacer"></div>
+      <div class="search-box">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <circle cx="9" cy="9" r="6" />
+          <path d="M13.5 13.5L17.5 17.5" stroke-linecap="round" />
+        </svg>
+        <input id="docSearch" type="search" placeholder="筛选章节或快捷键…" aria-label="筛选说明书内容" />
+      </div>
+      <button class="tool-btn" id="themeToggle" type="button" title="切换浅色 / 深色主题">浅色 / 深色</button>
+      <button class="tool-btn" type="button" onclick="window.print()" title="打印或导出为 PDF">打印 / 存 PDF</button>
+    </div>
+  </header>
+
+  <div class="shell" id="top">
+    <nav class="toc" aria-label="目录导航">
+      <div class="toc-title">目录导航</div>
+      <a href="#quick-0172"><span class="toc-num">00</span>0.17.2 核心亮点与须知</a>
+      <a href="#sec-home"><span class="toc-num">01</span>首页、标签页与文件管理</a>
+      <a href="#sec-docs"><span class="toc-num">02</span>Docs 文字处理（Word）</a>
+      <a href="#sec-sheets"><span class="toc-num">03</span>Sheets 电子表格（Excel）</a>
+      <a href="#sec-slides"><span class="toc-num">04</span>Slides 演示文稿（PPT）</a>
+      <a href="#sec-pdf"><span class="toc-num">05</span>PDF 批注、涂黑与转换</a>
+      <a href="#sec-md"><span class="toc-num">06</span>Markdown 与纯文本</a>
+      <a href="#sec-html"><span class="toc-num">07</span>HTML 与网页存档</a>
+      <a href="#sec-board"><span class="toc-num">08</span>Whiteboard 白板与 Visio</a>
+      <a href="#sec-formats"><span class="toc-num">09</span>格式兼容与离线互转全图</a>
+      <a href="#sec-keys"><span class="toc-num">10</span>Windows 快捷键速查表</a>
+      <a href="#sec-layout"><span class="toc-num">11</span>本机目录布局与安全机制</a>
+    </nav>
+
+    <main class="doc">
+      <!-- Hero -->
+      <section class="hero">
+        <div class="hero-kicker">LERCHE LOCAL OFFICE SUITE · SINGLE-FILE MANUAL</div>
+        <h1>Lerche 本地离线办公套件使用说明书</h1>
+        <p class="hero-lead">
+          Lerche 将 <strong>Docs（文字）、Sheets（表格）、Slides（演示）、PDF、Markdown、HTML、Whiteboard（白板）</strong> 七类文档收拢进同一个轻量桌面程序，全部读写、公式计算、格式互转与物理涂黑均在本地完成，不上传文档，不依赖账号登录。
+        </p>
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="kpi-val">7 大板块</div>
+            <div class="kpi-lbl">文字 / 表格 / 演示 / PDF / MD / HTML / 白板</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-val">100% 离线</div>
+            <div class="kpi-lbl">无云端同步、无遥测、本地原生读写</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-val">零草稿污染</div>
+            <div class="kpi-lbl">七模块新建未保存关闭均零残留</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-val">D:\Lerche</div>
+            <div class="kpi-lbl">单目录绿色部署 · UserData 独立持久化</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 00: Quick Start 0.17.2 -->
+      <section class="chapter" id="quick-0172">
+        <div class="chap-head">
+          <span class="chap-tag">00</span>
+          <h2>v0.17.2 核心亮点与日常须知</h2>
+        </div>
+
+        <div class="callout">
+          <strong>0.17.2 重点升级：</strong>① <strong>新建 PDF 彻底改为未保存草稿机制</strong>，不再提前在 <code>Documents</code> 落地空白文件或写入最近打开/会话恢复列表，并发多次新建互不冲突；② <strong>修复 Sheets 关闭工作簿后临时快照未回收</strong>以及临时目录失败时不再回落污染正式文档目录；③ <strong>Excel 日期及复合日期公式</strong>（如 <code>=DATE(2026,1,31)+1</code>、<code>=TODAY()-7</code>、<code>=A1+30</code>）实时显示并持久保存日期格式，而 <code>日期-日期</code>（如 <code>=DATE(2026,2,1)-DATE(2026,1,31)</code>）严格保持纯整数天数；④ <strong>首页四角色拆分为 4 层独立透明 WebP</strong>，支持单角色悬停小跳与点击软弹星芒，卡片区固定 8×1 / 4×2 / 2×4 均衡排布，窄窗时钟自动切分钟级低功耗刷新。
+        </div>
+
+        <div class="card-grid">
+          <div class="mini-card">
+            <h4>全七板块统一草稿规则</h4>
+            <p>无论是文字、表格、演示、PDF、Markdown、HTML 还是白板，新建空白文档后若未做编辑直接关闭标签，都不会在 <code>Documents</code> 目录留下空文件，也不会污染“最近打开”与下次启动会话。首次按 <kbd>Ctrl+S</kbd> 时统一弹出另存为。</p>
+          </div>
+          <div class="mini-card">
+            <h4>后台内存与休眠策略</h4>
+            <p>7 个编辑器切后台后均自动启用后台节流并延迟释放可重建缓存；所有表格关闭 60 秒后自动回收 <code>xlsx-sidecar.exe</code>。活动标签、固定标签、草稿、未保存文档、播音页面及有交互态的 HTML 页面在常规闲置扫描中不会自动休眠。</p>
+          </div>
+          <div class="mini-card">
+            <h4>批量导出安全保护</h4>
+            <p>命令行批量导出（<code>--headless-export</code>）会严格拦截 0 字节 Office 占位文件及伪装为 <code>.xlsx</code> 的纯文本文件，避免误覆盖已有 PDF。日常在窗口内拖入银行/ERP 导出的 HTML/CSV 伪装 <code>.xls/.xlsx</code> 仍保持宽容导入。</p>
+          </div>
+          <div class="mini-card">
+            <h4>运行、大文件与图片上限</h4>
+            <p>本机主程序位于 <code>D:\Lerche\Lerche.exe</code>，重装升级前请先保存文档并关闭程序。Markdown 导出与 HTML 编辑中单张本地图片上限为 50 MiB；PDF 合并总容量上限为 1 GiB。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 01: Home & Tabs -->
+      <section class="chapter" id="sec-home">
+        <div class="chap-head">
+          <span class="chap-tag">01</span>
+          <h2>首页、标签页与文件管理</h2>
+        </div>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 820 310" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Lerche 主窗口与首页布局示意图">
+            <rect x="2" y="2" width="816" height="306" rx="12" fill="var(--svg-box)" stroke="var(--border-strong)" stroke-width="1.5"/>
+            <!-- Tab strip -->
+            <rect x="3" y="3" width="814" height="36" rx="10" fill="var(--svg-muted)"/>
+            <line x1="3" y1="39" x2="817" y2="39" stroke="var(--border)" stroke-width="1"/>
+            <rect x="14" y="9" width="70" height="24" rx="6" fill="var(--svg-box)" stroke="var(--border)"/>
+            <text x="49" y="25" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)">① 主页</text>
+            <rect x="92" y="9" width="142" height="24" rx="6" fill="var(--svg-box)" stroke="var(--border)"/>
+            <text x="163" y="25" text-anchor="middle" font-size="11" fill="var(--ink-secondary)">项目申报书.docx ×</text>
+            <rect x="242" y="9" width="136" height="24" rx="6" fill="var(--svg-box)" stroke="var(--border)"/>
+            <text x="310" y="25" text-anchor="middle" font-size="11" fill="var(--ink-secondary)">实验数据.xlsx ×</text>
+            <rect x="386" y="9" width="26" height="24" rx="6" fill="var(--svg-box)" stroke="var(--border)"/>
+            <text x="399" y="25" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent)">+</text>
+            <text x="742" y="25" text-anchor="middle" font-size="11" fill="var(--ink-muted)">▾ 全部   —  □  ×</text>
+
+            <!-- Sidebar -->
+            <rect x="3" y="39" width="154" height="268" fill="var(--svg-bg)"/>
+            <line x1="157" y1="39" x2="157" y2="307" stroke="var(--border)" stroke-width="1"/>
+            <text x="20" y="66" font-size="14" font-weight="700" fill="var(--ink)">Lerche</text>
+            <rect x="16" y="80" width="124" height="26" rx="6" fill="var(--accent-soft)"/>
+            <text x="28" y="97" font-size="11.5" font-weight="600" fill="var(--accent)">● 最近打开</text>
+            <text x="28" y="122" font-size="11.5" fill="var(--ink-secondary)">○ 已收藏</text>
+            <line x1="18" y1="138" x2="140" y2="138" stroke="var(--border)"/>
+            <text x="20" y="158" font-size="11" font-weight="600" fill="var(--ink-muted)">本地文件夹</text>
+            <text x="24" y="180" font-size="11.5" fill="var(--ink-secondary)">▸ Documents</text>
+            <text x="24" y="201" font-size="11.5" fill="var(--ink-secondary)">▸ 学习资料</text>
+            <rect x="18" y="218" width="120" height="24" rx="6" fill="none" stroke="var(--border-strong)" stroke-dasharray="3 2"/>
+            <text x="78" y="234" text-anchor="middle" font-size="11" fill="var(--ink-muted)">+ 添加文件夹</text>
+
+            <!-- Hero clock & quartet -->
+            <rect x="176" y="54" width="622" height="86" rx="12" fill="var(--svg-bg)" stroke="var(--accent-border)"/>
+            <text x="196" y="88" font-size="24" font-weight="700" fill="var(--ink)">20:35</text>
+            <text x="268" y="88" font-size="13" font-weight="700" fill="var(--ink-muted)">18</text>
+            <rect x="294" y="71" width="58" height="21" rx="10" fill="var(--purple-soft)"/>
+            <text x="323" y="85" text-anchor="middle" font-size="11" font-weight="600" fill="var(--purple)">晚上好</text>
+            <text x="196" y="108" font-size="11.5" fill="var(--ink-secondary)">● 2026年12月29日 · 周二（窄窗自动缩略为 12月29日 周二）</text>
+            <text x="196" y="126" font-size="11" fill="var(--ink-muted)">② 实时报时器卡片 · 右侧四角色独立 WebP 悬停小跳 &amp; 点击软弹</text>
+            <g transform="translate(555, 68)">
+              <rect x="0" y="0" width="52" height="58" rx="9" fill="var(--purple-soft)" stroke="var(--border)"/>
+              <text x="26" y="34" text-anchor="middle" font-size="11" font-weight="600" fill="var(--purple)">紫猫</text>
+              <rect x="58" y="0" width="52" height="58" rx="9" fill="var(--amber-soft)" stroke="var(--border)"/>
+              <text x="84" y="34" text-anchor="middle" font-size="11" font-weight="600" fill="var(--amber)">橙花</text>
+              <rect x="116" y="0" width="52" height="58" rx="9" fill="var(--blue-soft)" stroke="var(--border)"/>
+              <text x="142" y="34" text-anchor="middle" font-size="11" font-weight="600" fill="var(--blue)">蓝鲸</text>
+              <rect x="174" y="0" width="52" height="58" rx="9" fill="var(--accent-soft)" stroke="var(--border)"/>
+              <text x="200" y="34" text-anchor="middle" font-size="11" font-weight="600" fill="var(--accent)">冰龙</text>
+            </g>
+
+            <!-- 8 quick create cards -->
+            <text x="178" y="159" font-size="11" font-weight="600" fill="var(--ink-muted)">③ 快速新建与打开（8×1 / 4×2 / 2×4 自适应均衡网格，无孤卡）</text>
+            <g transform="translate(176, 166)">
+              <rect x="0" y="0" width="72" height="36" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="36" y="22" text-anchor="middle" font-size="11" fill="var(--ink)">文字</text>
+              <rect x="78" y="0" width="72" height="36" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="114" y="22" text-anchor="middle" font-size="11" fill="var(--ink)">表格</text>
+              <rect x="156" y="0" width="72" height="36" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="192" y="22" text-anchor="middle" font-size="11" fill="var(--ink)">演示</text>
+              <rect x="234" y="0" width="72" height="36" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="270" y="22" text-anchor="middle" font-size="11" fill="var(--ink)">MD</text>
+              <rect x="312" y="0" width="72" height="36" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="348" y="22" text-anchor="middle" font-size="11" fill="var(--ink)">HTML</text>
+              <rect x="390" y="0" width="72" height="36" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="426" y="22" text-anchor="middle" font-size="11" fill="var(--ink)">白板</text>
+              <rect x="468" y="0" width="72" height="36" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="504" y="22" text-anchor="middle" font-size="11" fill="var(--ink)">PDF</text>
+              <rect x="546" y="0" width="76" height="36" rx="7" fill="var(--svg-muted)" stroke="var(--border-strong)"/>
+              <text x="584" y="22" text-anchor="middle" font-size="11" font-weight="600" fill="var(--ink)">打开本地</text>
+            </g>
+
+            <!-- Recent files table -->
+            <rect x="176" y="216" width="622" height="78" rx="9" fill="var(--svg-box)" stroke="var(--border)"/>
+            <rect x="177" y="217" width="620" height="24" rx="8" fill="var(--svg-muted)"/>
+            <text x="190" y="233" font-size="11" font-weight="600" fill="var(--ink-secondary)">④ 最近文档 · 类型筛选（全部 / Docs / Sheets / Slides / PDF / MD / HTML / 白板）</text>
+            <text x="190" y="261" font-size="11.5" fill="var(--ink)">项目申报书.docx</text>
+            <text x="460" y="261" font-size="11" fill="var(--ink-muted)">D:\Lerche\Documents</text>
+            <text x="745" y="261" font-size="11" fill="var(--ink-muted)">今天  ⋯</text>
+            <line x1="186" y1="270" x2="788" y2="270" stroke="var(--border)"/>
+            <text x="190" y="286" font-size="11.5" fill="var(--ink)">实验数据汇总.xlsx</text>
+            <text x="460" y="286" font-size="11" fill="var(--ink-muted)">桌面\研究资料</text>
+            <text x="745" y="286" font-size="11" fill="var(--ink-muted)">昨天  ⋯</text>
+          </svg>
+          <div class="diagram-cap">图 1：Lerche 主窗口四区结构（顶部标签栏、左侧导航、首页报时与互动区、快速新建与最近列表）</div>
+        </div>
+
+        <ul>
+          <li><strong>① 顶部标签栏（与浏览器一致）</strong>：单击或滚轮切换标签，支持 <kbd>Ctrl+Tab</kbd> / <kbd>Ctrl+Shift+Tab</kbd>；<strong>双击已保存文档标签</strong>可直接改磁盘文件名（自动保留后缀）；将标签拖出窗口外或右键「在新窗口打开」即可并排对照，拖回标签栏自动合并；常用文档可右键「固定标签」防止自动休眠。</li>
+          <li><strong>② 首页报时器与四角色互动</strong>：宽窗显示大号时分、秒数、时段问候胶囊与完整日期；窄窗（≤ 520px）自动隐藏秒数、收紧为单行紧凑日期（悬停显示完整年份），同时时钟刷新由 1 秒自动降为分钟边界以省电。右侧四位角色各自独立响应：鼠标悬停单角色微跳并浮现头顶专属微徽记，点击播放一次软弹与 3 颗同色星芒；静置时零定时器、遵循系统「减少动态效果」设置。</li>
+          <li><strong>③ 快速新建与拖放打开</strong>：8 张卡片按窗口宽度自动在 <code>8×1</code>、<code>4×2</code>、<code>2×4</code> 间切换。最快的打开方式是直接把文件从资源管理器或微信<strong>拖进 Lerche 窗口</strong>（支持多选批量拖入），或按 <kbd>Ctrl+O</kbd>。</li>
+          <li><strong>④ 文件行 <code>⋯</code> 菜单</strong>：鼠标悬停显示，支持收藏、重命名、原目录复制副本、在资源管理器中定位，以及删除（确认后安全移入 <strong>Windows 回收站</strong>）。</li>
+        </ul>
+      </section>
+
+      <!-- 02: Docs -->
+      <section class="chapter" id="sec-docs">
+        <div class="chap-head">
+          <span class="chap-tag">02</span>
+          <h2>Docs 文字处理（代替 Word）— 手把手教程</h2>
+        </div>
+
+        <p>顶部提供 <strong>开始 / 插入 / 绘图 / 布局 / 设计 / 引用 / 审阅 / 视图</strong> 8 大功能区，原生读写 <code>.docx</code>，并支持打开 <code>.doc / .dot / .wps / .rtf / .odt / .hwpx</code>。</p>
+
+        <h3>5 个最高频实战任务</h3>
+        <ol>
+          <li><strong>论文/报告排版与自动目录</strong>：选中各级标题分别按 <kbd>Ctrl+Alt+1</kbd>（标题 1）、<kbd>Ctrl+Alt+2</kbd>（标题 2）、<kbd>Ctrl+Alt+0</kbd>（正文），支持中英文字体分开指定（如宋体配 Times New Roman）；光标点至目录位置后点击<strong>「引用 → 目录」</strong>自动生成，修改页码后右键目录选择「更新域」或按 <kbd>F9</kbd>；章节另起一页请按 <kbd>Ctrl+Enter</kbd> 插入分页符。</li>
+          <li><strong>零 LaTeX 可视化公式</strong>：点击<strong>「插入 → 公式」</strong>，按分式、根号、上下标、积分/求和、矩阵/括号、希腊字母六大分类点选模板填空；以标准 Word OMML 格式保存，发给 Word 用户仍可二次编辑。</li>
+          <li><strong>粘贴网页/PDF 不带乱格式</strong>：直接按 <kbd>Ctrl+Shift+V</kbd>（仅保留纯文本），或右键正文从顶部 4 图标粘贴栏中选「纯文本 / 合并格式」。</li>
+          <li><strong>导航窗格整章调结构</strong>：打开<strong>「视图 → 导航窗格」</strong>，在大纲树上右键标题可折叠子树、整节升降级或一键「选择标题和内容」；窄窗下导航窗格会自动折叠以留足正文编辑区。</li>
+          <li><strong>修订留痕、专注写作与无损导出</strong>：<kbd>Ctrl+Shift+E</kbd> 开启修订留痕，<kbd>Ctrl+Alt+A</kbd> 插入批注；「视图 → 深色模式」仅调暗纸面护眼，「视图 → 故事」进入单栏专注模式；<kbd>Ctrl+P</kbd> 打印预览自动跳至光标所在页；支持本地导出为 PDF、HTML、Markdown 及逐页 PNG。</li>
+        </ol>
+      </section>
+
+      <!-- 03: Sheets -->
+      <section class="chapter" id="sec-sheets">
+        <div class="chap-head">
+          <span class="chap-tag">03</span>
+          <h2>Sheets 电子表格（代替 Excel）— 手把手教程</h2>
+        </div>
+
+        <div class="callout tip">
+          <strong>先记两个核心手感：</strong>① 格内光标闪烁时处于<strong>编辑态</strong>（按键优先打字），先按 <kbd>Esc</kbd> 或 <kbd>Enter</kbd> 退回黑框选中态，所有表格快捷键立即生效；② 支持中文全角与数学符号直接写公式（如 <code>=（A1＋B1）×2÷3</code>），保存后自动标准化为标准 Excel 公式。
+        </div>
+
+        <h3>3.1 三行数据快速核对公式</h3>
+        <p>在 <code>A1:A3</code> 输入 <code>5, 6, 12</code>，在 <code>B1:B3</code> 输入 <code>10, 20, 3</code>；点 <code>C1</code> 输入 <code>=A1×B1-3</code> 回车得 <code>47</code>，拖动右下角填充柄至 <code>C3</code> 得 <code>117</code> 与 <code>33</code>。</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>计算目的</th><th>输入示例</th><th>预期结果</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>两格相加</td><td><code>=A1+B1</code></td><td><code>15</code></td></tr>
+              <tr><td>中文全角括号与乘除</td><td><code>=（A1＋B1）×2÷3</code></td><td><code>10</code></td></tr>
+              <tr><td>先乘除后加减</td><td><code>=2+3*4</code></td><td><code>14</code></td></tr>
+              <tr><td>三行求和（或按 <kbd>Alt+=</kbd>）</td><td><code>=SUM(A1:A3)</code></td><td><code>23</code></td></tr>
+              <tr><td>按条件汇总 B 列</td><td><code>=SUMIF(A1:A3,"&gt;5",B1:B3)</code></td><td><code>23</code></td></tr>
+              <tr><td>精确查数（跨表按 <kbd>F4</kbd> 锁区域）</td><td><code>=VLOOKUP(6,A1:B3,2,0)</code></td><td><code>20</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>3.2 日期与复合日期公式（v0.17.2 增强）</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>目的</th><th>公式示例</th><th>显示与保存行为</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>构造指定日期</td><td><code>=DATE(2024,2,29)</code></td><td>自动显示并保存为日期 <code>2024/02/29</code></td></tr>
+              <tr><td>日期加减天数</td><td><code>=DATE(2026,1,31)+1</code> / <code>=TODAY()-7</code></td><td>自动推断并保存为短日期 <code>2026/02/01</code></td></tr>
+              <tr><td>引用日期格加天数</td><td><code>=A1+30</code>（A1 为日期格式）</td><td>自动继承短日期格式并持久保存</td></tr>
+              <tr><td>两个日期求间隔天数</td><td><code>=DATE(2026,2,1)-DATE(2026,1,31)</code></td><td><strong>严格保持纯整数天数 <code>1</code></strong>，不误判为日期</td></tr>
+              <tr><td>当前本地日期时间</td><td><code>=NOW()</code> / <code>=TODAY()</code></td><td>按系统本地时区重算；若显式改为“常规”或自定义格式，用户设置始终优先</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>3.3 冻结窗格、筛选、快速填充与图表</h3>
+        <ul>
+          <li><strong>冻结口诀（点在冻结区右下方第一格）</strong>：只冻第 1 行点 <code>A2</code>、只冻第 1 列点 <code>B1</code>、首行首列一起冻点 <code>B2</code> →「视图 → 冻结窗格」。</li>
+          <li><strong>排序 / 筛选 / 快速填充 / 仅粘数值</strong>：排序只需点目标列任意格；筛选先选表头行；在 <code>B2</code> 给出拆分示例后点 <code>B3</code> 按 <kbd>Ctrl+E</kbd> 整列快速填充；复制后按 <kbd>Ctrl+Shift+V</kbd> 仅粘贴计算结果；支持现代函数 <code>REGEXTEST</code> / <code>REGEXEXTRACT</code> / <code>GROUPBY</code> / <code>PIVOTBY</code>（<kbd>Shift+F3</kbd> 打开函数向导）。</li>
+          <li><strong>图表选型与配色</strong>：看趋势用折线图、比分类用柱形图、不等间距横坐标用散点图、看区间变化用面积图；选中图表可在「图表设计 → 更改颜色」中切换「科研对比」「矿物色」或 Office 配色。</li>
+          <li><strong>兼容外部数据</strong>：银行/教务系统导出的 HTML/CSV 伪装 <code>.xls</code> 直接拖入即可自动识别并保护身份证号/学号前导零；底部状态栏右键可自定义求和/平均值/计数；与 Excel/WPS 互换含复杂日期/图表的文件建议统一用 <code>.xlsx</code> 并先另存副本核对。</li>
+        </ul>
+      </section>
+
+      <!-- 04: Slides -->
+      <section class="chapter" id="sec-slides">
+        <div class="chap-head">
+          <span class="chap-tag">04</span>
+          <h2>Slides 演示文稿（代替 PPT）— 手把手教程</h2>
+        </div>
+
+        <h3>4.1 内置四套 7 页专业模板</h3>
+        <p>先保存当前演示，点<strong>「文件 → 根据模板新建」</strong>即可挑选内置模板或打开本地 <code>.potx</code>。新建模板的第 3 页为原生可编辑条形图，选中图表点「编辑数据」修改分类与数值即可实时更新。</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>内置模板</th><th>核心页面结构（共 7 页）</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>季度经营复盘</strong></td><td>封面 → 核心指标 → 目标完成（原生条形图） → 增长来源 → 问题 → 行动 → 封底</td></tr>
+              <tr><td><strong>项目进度汇报</strong></td><td>封面 → 交付范围 → 里程碑 → 本期交付 → 风险 → 计划 → 封底</td></tr>
+              <tr><td><strong>课程教学设计</strong></td><td>封面 → 目标 → 课堂安排 → 例子 → 练习 → 巩固 → 封底</td></tr>
+              <tr><td><strong>研究开题答辩</strong></td><td>封面 → 问题 → 样本 → 路径 → 局限 → 进度 → 封底</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>4.2 高效排版、动画与上台放映救场键</h3>
+        <ul>
+          <li><strong>对齐与组合</strong>：<kbd>Ctrl+M</kbd> 新建页，<kbd>Ctrl+D</kbd> 原位复制，按住 <kbd>Shift</kbd> 多选右键对齐/分布，<kbd>Ctrl+G</kbd> 组合（<kbd>Ctrl+Shift+G</kbd> 解散），按住 <kbd>Shift</kbd> 旋转每 15° 吸附，<kbd>Ctrl+方向键</kbd> 逐像素微调；「视图 → 幻灯片母版」可统一修改全套页脚与 Logo。</li>
+          <li><strong>上台放映</strong>：<kbd>F5</kbd> 从头放映、<kbd>Shift+F5</kbd> 从当前页放映、<kbd>Esc</kbd> 退出；放映中直接输入<strong>页码数字 + <kbd>Enter</kbd></strong> 瞬间跳页，按 <kbd>B</kbd> 临时黑屏、按 <kbd>W</kbd> 临时白屏（任意键恢复）。</li>
+          <li><strong>多图导出注意</strong>：导出 PDF / PNG / JPG 时会自动等待当前及周边页图片加载（最长 30 秒）；若遇缺图或坏图报错，请替换为本地 PNG/JPG 后重试。演示动画与切换需保存为 <code>.pptx</code> 保留。</li>
+        </ul>
+      </section>
+
+      <!-- 05: PDF -->
+      <section class="chapter" id="sec-pdf">
+        <div class="chap-head">
+          <span class="chap-tag">05</span>
+          <h2>PDF 阅读、批注、物理涂黑与本地转换</h2>
+        </div>
+
+        <ul>
+          <li><strong>新建空白 PDF（v0.17.2 草稿模式）</strong>：新建的空白 PDF 仅驻留临时草稿区，未修改直接关闭不会在硬盘生成任何文件；点击工具栏保存按钮或按 <kbd>Ctrl+S</kbd> 才会弹出另存为（即便空白模板也可直接保存）。</li>
+          <li><strong>划词开关式标注与便签</strong>：拖选正文即浮出高亮/下划线/删除线/便签条，再拖选同一段点已亮按钮即可撤销，或单击标注按 <kbd>Delete</kbd> 删除；手绘/箭头/便签图钉画完一个自动退回选字态，点击图钉可在页边展开评论回复线程。</li>
+          <li><strong>原地改字与本地 OCR</strong>：选择「编辑 → 编辑文字」，单击定位光标或拖选替换（按住 <kbd>Alt</kbd> 单击可单独编辑一行），按 <kbd>Ctrl+Enter</kbd> 确认、<kbd>Esc</kbd> 取消；扫描件点「识别文字」可在本地生成可复制文字层。</li>
+          <li><strong>物理涂黑（真销毁敏感信息）</strong>：「注释 → 涂黑区域」框选身份证号/手机号/图片区域 → 点<strong>「应用涂黑」</strong>，确认后物理清除底层文字与像素并<strong>自动另存安全副本</strong>，原 PDF 保持不动。</li>
+          <li><strong>签名、页面管理与本地格式转换</strong>：支持墨迹、印章图片及 <code>.p12/.pfx</code> 数字证书签名；「页面」页签支持重排、旋转、裁剪、提取、拆分与合并（上限 1 GiB）；文件菜单可<strong>100% 本地离线转为 Word (<code>.docx</code>) / PPT (<code>.pptx</code>) / Excel (<code>.xlsx</code>)</strong>。</li>
+        </ul>
+      </section>
+
+      <!-- 06: Markdown -->
+      <section class="chapter" id="sec-md">
+        <div class="chap-head">
+          <span class="chap-tag">06</span>
+          <h2>Markdown 与纯文本（.md / .txt / .json）</h2>
+        </div>
+
+        <ul>
+          <li><strong>所见即所得 ↔ 源码无缝切换</strong>：按 <kbd>Ctrl+E</kbd> 在渲染态与纯源码态间自由切换（共享同一文档状态）。</li>
+          <li><strong>技术与学术写作</strong>：完整支持 GFM 表格与任务清单、KaTeX 数学公式（<code>$$</code> 块内按 <kbd>Ctrl+Enter</kbd> 套用）、Mermaid 流程图、WaveDrom 时序波形图、相对路径本地图片以及双向大纲/标签导航。</li>
+          <li><strong>块级效率键</strong>：<kbd>Ctrl+Shift+↑/↓</kbd> 整块上下移动段落或代码块，<kbd>Ctrl+D</kbd> 复制当前块。</li>
+          <li><strong>纯文本与配置文件</strong>：<code>.txt / .json / .xml / .yaml / .yml / .ini / .toml / .log / .conf</code> 直接进入纯源码视图，字节级保留 UTF-8 BOM、GB18030 与 CRLF 换行符。</li>
+          <li><strong>本地导出</strong>：支持直接导出为 <strong>Word (<code>.docx</code>) / PDF / 逐页 PNG</strong>。</li>
+        </ul>
+      </section>
+
+      <!-- 07: HTML -->
+      <section class="chapter" id="sec-html">
+        <div class="chap-head">
+          <span class="chap-tag">07</span>
+          <h2>HTML 与网页存档（.html / .mht / .svg）</h2>
+        </div>
+
+        <ul>
+          <li><strong>浏览与演示</strong>：双击或拖入本地 HTML 默认以「预览」打开，支持本地脚本交互、场景回放及网页自带全屏；摄像头、麦克风与定位权限受本地沙箱限制。</li>
+          <li><strong>分栏「左键交互 + 右键定位源码」</strong>：切到「分栏」后，<strong>左键</strong>正常操作网页（如展开折叠面板、拖动滑块，左侧源码不乱跳）；<strong>右键</strong>点击任意可见元素，左侧源码立即精准滚动并浅蓝高亮定位（即便从后台标签切回也能保持准确行号），按 <kbd>Esc</kbd> 清除高亮。中间分隔线支持拖拽记忆比例，双击或按 <kbd>Home</kbd> 恢复默认比例。</li>
+          <li><strong>可视化编辑与单文件分享</strong>：需直接改字、框选或裁剪图片时点左下角「可视化编辑」，改完点「返回网页交互」；支持打开 <code>.mht/.mhtml</code> 网页存档与 <code>.svg</code>，并可「文件 → 导出为单文件 HTML」把本地图片打包进单页，或导出为 PDF / Word。</li>
+        </ul>
+      </section>
+
+      <!-- 08: Whiteboard -->
+      <section class="chapter" id="sec-board">
+        <div class="chap-head">
+          <span class="chap-tag">08</span>
+          <h2>Whiteboard 白板与 Visio 流程图</h2>
+        </div>
+
+        <ul>
+          <li>原生保存 <code>.board</code> / <code>.whiteboard</code>，并兼容直接导入现代 Visio 流程图 <strong><code>.vsdx</code> / <code>.vsdm</code></strong>。</li>
+          <li>无限缩放画布，底部工具栏提供矩形、菱形、圆形、自动吸附连线、泳道、便签、自由画笔与本地插图；窄窗下工具栏自动适配防溢出。</li>
+          <li>完成后可一键导出为高清 <strong>PDF / PNG 图片</strong>直接插入 Docs 或 Slides。</li>
+        </ul>
+      </section>
+
+      <!-- 09: Format Matrix -->
+      <section class="chapter" id="sec-formats">
+        <div class="chap-head">
+          <span class="chap-tag">09</span>
+          <h2>支持格式与 100% 离线互转全图</h2>
+        </div>
+
+        <div class="diagram-box">
+          <svg viewBox="0 0 820 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Lerche 七大模块格式支持与离线互转架构图">
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="var(--accent)"/>
+              </marker>
+            </defs>
+            <!-- Column headers -->
+            <text x="155" y="22" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ink-muted)">七大模块直接打开（导入兼容）</text>
+            <text x="455" y="22" text-anchor="middle" font-size="12" font-weight="700" fill="var(--accent)">本地引擎</text>
+            <text x="695" y="22" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ink-muted)">100% 离线导出目标</text>
+
+            <!-- Left 7 modules -->
+            <g font-size="11.5">
+              <rect x="14" y="34" width="286" height="34" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="26" y="55" font-weight="700" fill="var(--blue)">Docs</text>
+              <text x="70" y="55" fill="var(--ink-secondary)">.docx .doc .wps .rtf .odt .hwpx</text>
+
+              <rect x="14" y="75" width="286" height="34" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="26" y="96" font-weight="700" fill="var(--accent)">Sheets</text>
+              <text x="74" y="96" fill="var(--ink-secondary)">.xlsx .xlsm .xls .et .csv .tsv .ods</text>
+
+              <rect x="14" y="116" width="286" height="34" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="26" y="137" font-weight="700" fill="var(--amber)">Slides</text>
+              <text x="70" y="137" fill="var(--ink-secondary)">.pptx .ppt .dps .odp .potx</text>
+
+              <rect x="14" y="157" width="286" height="34" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="26" y="178" font-weight="700" fill="#c93636">PDF</text>
+              <text x="64" y="178" fill="var(--ink-secondary)">.pdf（含加密、表单、签章、扫描件）</text>
+
+              <rect x="14" y="198" width="286" height="34" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="26" y="219" font-weight="700" fill="var(--purple)">Markdown</text>
+              <text x="92" y="219" fill="var(--ink-secondary)">.md .mdown .mkd .txt .json .yaml</text>
+
+              <rect x="14" y="239" width="286" height="34" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="26" y="260" font-weight="700" fill="#0d7a9c">HTML</text>
+              <text x="70" y="260" fill="var(--ink-secondary)">.html .htm .xhtml .mht .mhtml .svg</text>
+
+              <rect x="14" y="280" width="286" height="34" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="26" y="301" font-weight="700" fill="#2c7a51">白板</text>
+              <text x="64" y="301" fill="var(--ink-secondary)">.board .whiteboard .vsdx .vsdm</text>
+            </g>
+
+            <!-- Center local engine hub -->
+            <rect x="372" y="88" width="166" height="172" rx="14" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+            <text x="455" y="136" text-anchor="middle" font-size="14" font-weight="700" fill="var(--accent)">Lerche 本地引擎</text>
+            <text x="455" y="158" text-anchor="middle" font-size="11.2" fill="var(--ink-secondary)">docx / pptx / xlsx 原生</text>
+            <text x="455" y="176" text-anchor="middle" font-size="11.2" fill="var(--ink-secondary)">xlsx-sidecar.exe 计算</text>
+            <text x="455" y="194" text-anchor="middle" font-size="11.2" fill="var(--ink-secondary)">PDFium WASM 解析</text>
+            <text x="455" y="212" text-anchor="middle" font-size="11.2" fill="var(--ink-secondary)">原子写入 · 零外传</text>
+            <rect x="392" y="226" width="126" height="22" rx="11" fill="var(--svg-box)" stroke="var(--accent-border)"/>
+            <text x="455" y="241" text-anchor="middle" font-size="10.8" font-weight="600" fill="var(--accent)">headless-export 校验</text>
+
+            <!-- Right export targets -->
+            <g font-size="11.5">
+              <rect x="598" y="38" width="204" height="32" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="700" y="58" text-anchor="middle" font-weight="600" fill="var(--ink)">PDF（七大板块全支持）</text>
+
+              <rect x="598" y="79" width="204" height="32" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="700" y="99" text-anchor="middle" fill="var(--ink)">Word .docx（PDF / MD / HTML）</text>
+
+              <rect x="598" y="120" width="204" height="32" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="700" y="140" text-anchor="middle" fill="var(--ink)">Excel .xlsx / CSV（表格 / PDF）</text>
+
+              <rect x="598" y="161" width="204" height="32" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="700" y="181" text-anchor="middle" fill="var(--ink)">PPT .pptx（演示 / PDF）</text>
+
+              <rect x="598" y="202" width="204" height="32" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="700" y="222" text-anchor="middle" fill="var(--ink)">逐页 PNG / JPG 图片</text>
+
+              <rect x="598" y="243" width="204" height="32" rx="7" fill="var(--svg-box)" stroke="var(--border)"/>
+              <text x="700" y="263" text-anchor="middle" fill="var(--ink)">单文件 HTML（Docs / HTML）</text>
+
+              <rect x="598" y="284" width="204" height="30" rx="7" fill="var(--svg-muted)" stroke="var(--border)"/>
+              <text x="700" y="303" text-anchor="middle" font-size="11" fill="var(--ink-secondary)">Markdown .md（Docs / PDF）</text>
+            </g>
+
+            <!-- Connector curves -->
+            <g fill="none" stroke="var(--accent)" stroke-width="1.4" opacity="0.72" marker-end="url(#arr)">
+              <path d="M300 51 C336 51, 336 122, 369 122"/>
+              <path d="M300 92 C336 92, 336 142, 369 142"/>
+              <path d="M300 133 C336 133, 336 160, 369 160"/>
+              <path d="M300 174 L369 174"/>
+              <path d="M300 215 C336 215, 336 190, 369 190"/>
+              <path d="M300 256 C336 256, 336 210, 369 210"/>
+              <path d="M300 297 C336 297, 336 232, 369 232"/>
+
+              <path d="M538 122 C568 122, 568 54, 595 54"/>
+              <path d="M538 140 C568 140, 568 95, 595 95"/>
+              <path d="M538 160 C568 160, 568 136, 595 136"/>
+              <path d="M538 177 L595 177"/>
+              <path d="M538 195 C568 195, 568 218, 595 218"/>
+              <path d="M538 215 C568 215, 568 259, 595 259"/>
+              <path d="M538 235 C568 235, 568 299, 595 299"/>
+            </g>
+          </svg>
+          <div class="diagram-cap">图 2：七大模块格式入口与 100% 本地离线互转全图</div>
+        </div>
+
+        <div class="callout warn">
+          <strong>明确不支持的少数格式：</strong><code>.xlsb</code>（Excel 二进制工作簿）、旧版二进制 <code>.vsd</code>（支持现代 <code>.vsdx/.vsdm</code>）、旧版二进制 <code>.hwp</code>（支持现代 XML 封装 <code>.hwpx</code>）、以及苹果 <code>.pages / .key / .numbers</code>。界面打开对话框、文件关联与本地 MCP 能力表口径完全一致。
+        </div>
+      </section>
+
+      <!-- 10: Shortcuts -->
+      <section class="chapter" id="sec-keys">
+        <div class="chap-head">
+          <span class="chap-tag">10</span>
+          <h2>Windows 高频快捷键速查表</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>所属模块</th><th>常用操作</th><th>快捷键</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>全局</strong></td>
+                <td>帮助手册 / 收起功能区 / 切换标签 / 关闭标签</td>
+                <td><kbd>F1</kbd> · <kbd>Ctrl+F1</kbd> · <kbd>Ctrl+Tab</kbd> · <kbd>Ctrl+W</kbd></td>
+              </tr>
+              <tr>
+                <td><strong>全局</strong></td>
+                <td>保存 / 另存为 / 打开 / 查找 / 打印 / 缩放</td>
+                <td><kbd>Ctrl+S</kbd> · <kbd>Ctrl+Shift+S</kbd> · <kbd>Ctrl+O</kbd> · <kbd>Ctrl+F</kbd> · <kbd>Ctrl+P</kbd> · <kbd>Ctrl+滚轮</kbd></td>
+              </tr>
+              <tr>
+                <td><strong>Docs 文字</strong></td>
+                <td>仅粘纯文本 / 清除格式 / 紧凑功能区 / 快捷键表</td>
+                <td><kbd>Ctrl+Shift+V</kbd> · <kbd>Ctrl+Space</kbd> · <kbd>Ctrl+Alt+K</kbd> · <kbd>Ctrl+/</kbd></td>
+              </tr>
+              <tr>
+                <td><strong>Docs 文字</strong></td>
+                <td>标题 1–3 / 正文 / 分页符 / 修订 / 批注 / 替换</td>
+                <td><kbd>Ctrl+Alt+1~3</kbd> · <kbd>0</kbd> · <kbd>Ctrl+Enter</kbd> · <kbd>Ctrl+Shift+E</kbd> · <kbd>Ctrl+Alt+A</kbd> · <kbd>Ctrl+H</kbd></td>
+              </tr>
+              <tr>
+                <td><strong>Sheets 表格</strong></td>
+                <td>自动求和 / 仅粘数值 / 快速填充 / 绝对引用切换</td>
+                <td><kbd>Alt+=</kbd> · <kbd>Ctrl+Shift+V</kbd> · <kbd>Ctrl+E</kbd> · <kbd>F4</kbd></td>
+              </tr>
+              <tr>
+                <td><strong>Sheets 表格</strong></td>
+                <td>编辑格 / 格内换行 / 选整列 / 选整行 / 函数向导 / 显示公式</td>
+                <td><kbd>F2</kbd> · <kbd>Alt+Enter</kbd> · <kbd>Ctrl+Space</kbd> · <kbd>Shift+Space</kbd> · <kbd>Shift+F3</kbd> · <kbd>Ctrl+`</kbd></td>
+              </tr>
+              <tr>
+                <td><strong>Slides 演示</strong></td>
+                <td>新建页 / 原位复制 / 组合 / 从头放映 / 当前页放映 / 黑白屏</td>
+                <td><kbd>Ctrl+M</kbd> · <kbd>Ctrl+D</kbd> · <kbd>Ctrl+G</kbd> · <kbd>F5</kbd> · <kbd>Shift+F5</kbd> · <kbd>B</kbd> / <kbd>W</kbd></td>
+              </tr>
+              <tr>
+                <td><strong>PDF</strong></td>
+                <td>上下页 / 首尾页 / 适合页宽 / 删除选中批注</td>
+                <td><kbd>←</kbd> <kbd>→</kbd> · <kbd>Home</kbd> <kbd>End</kbd> · <kbd>Ctrl+0</kbd> · <kbd>Delete</kbd></td>
+              </tr>
+              <tr>
+                <td><strong>Markdown</strong></td>
+                <td>切源码 / 复制块 / 整块上下移 / 套用数学块</td>
+                <td><kbd>Ctrl+E</kbd> · <kbd>Ctrl+D</kbd> · <kbd>Ctrl+Shift+↑↓</kbd> · <kbd>Ctrl+Enter</kbd></td>
+              </tr>
+              <tr>
+                <td><strong>HTML</strong></td>
+                <td>切 预览 · 分栏 · 源码 / 清除分栏代码高亮</td>
+                <td><kbd>Ctrl+\</kbd> · <kbd>Esc</kbd></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 11: Directory Layout & Safety -->
+      <section class="chapter" id="sec-layout">
+        <div class="chap-head">
+          <span class="chap-tag">11</span>
+          <h2>本机目录布局与防损坏安全机制（v0.17.2）</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>区域</th><th>本机路径</th><th>用途说明</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>主程序目录（D 盘）</strong></td>
+                <td><code>D:\Lerche\</code></td>
+                <td>程序本体 <code>Lerche.exe</code>（32 个运行文件，单 <code>app.asar</code> 封装）</td>
+              </tr>
+              <tr>
+                <td>↳ 运行配置与缓存</td>
+                <td><code>D:\Lerche\UserData\</code></td>
+                <td>用户设置、最近文档、崩溃恢复与渲染缓存（已通过目录联接替出原 C 盘 <code>%APPDATA%\Lerche</code>）</td>
+              </tr>
+              <tr>
+                <td>↳ 默认保存目录</td>
+                <td><code>D:\Lerche\Documents\</code></td>
+                <td>新建文档首次保存时的默认推荐目录（不再占用 C 盘「文档」）</td>
+              </tr>
+              <tr>
+                <td><strong>工作区交付目录</strong></td>
+                <td><code>Office定制\</code></td>
+                <td>顶层保持精简 4 项：源码目录 <code>Lerche</code>、安装包 <code>Lerche Setup 0.17.2.exe</code>、<code>工作日志.md</code>、本说明书 <code>Lerche使用说明书.html</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>安全与防爆盘机制</h3>
+        <ul>
+          <li><strong>全模块原子写入</strong>：所有保存、合并、拆分与导出均先写入临时文件并校验完整后原子替换，显著降低断电或异常退出损坏文档的风险（重要文档仍建议定期异地备份）。</li>
+          <li><strong>进程隔离临时目录与即时回收</strong>：Sheets 会话快照（<code>lerche-sheets-sessions/&lt;pid&gt;-&lt;uuid&gt;/&lt;uuid&gt;.xlsx</code>）与新建 PDF 草稿（<code>lerche-pdf-drafts/&lt;pid&gt;-&lt;uuid&gt;/&lt;uuid&gt;.pdf</code>）在关闭标签或保存晋升后立即删除并带 Windows 文件锁重试；启动时仅安全清理已退出旧进程的孤立目录，且拒绝跟踪符号链接与重解析点。</li>
+          <li><strong>不静默复制只读文档 &amp; 防双开</strong>：Docs 仅在首次编辑保存前备份原件（上限 100 MB），纯阅读零拷贝；PDF 单标签撤销快照限 5 份且 ≤ 150 MB；Windows 下按规范化路径去重，重复点开同一文件直接切回原标签页。</li>
+          <li><strong>设为默认打开方式</strong>：打开 <strong>Windows 设置 → 应用 → 默认应用 → 搜索 <code>Lerche</code></strong>，按需将 <code>.docx / .xlsx / .pptx / .pdf / .md</code> 等扩展名切给 Lerche（文本/JSON/HTML 等非独占类型在安装时已默认归还系统，仅保留在右键「打开方式」中）。</li>
+        </ul>
+      </section>
+
+      <div class="footer-note">
+        Lerche v0.17.2 使用说明书 · 单文件离线版（零外链依赖，支持深浅色切换、章节筛选与 A4 打印导出）
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const key = 'lerche.manual.theme';
+      try {
+        const saved = localStorage.getItem(key);
+        if (saved === 'light' || saved === 'dark') root.setAttribute('data-theme', saved);
+      } catch (_) {}
+
+      const btn = document.getElementById('themeToggle');
+      if (btn) {
+        btn.addEventListener('click', function () {
+          const cur = root.getAttribute('data-theme');
+          const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          const isDark = cur ? cur === 'dark' : prefersDark;
+          const next = isDark ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          try { localStorage.setItem(key, next); } catch (_) {}
+        });
+      }
+
+      // Live chapter/keyword filter
+      const search = document.getElementById('docSearch');
+      const chapters = Array.prototype.slice.call(document.querySelectorAll('section.chapter'));
+      if (search) {
+        search.addEventListener('input', function () {
+          const q = search.value.trim().toLowerCase();
+          for (var i = 0; i < chapters.length; i++) {
+            var ch = chapters[i];
+            var match = !q || (ch.textContent || '').toLowerCase().indexOf(q) !== -1;
+            ch.classList.toggle('search-hidden', !match);
+          }
+        });
+      }
+
+      // Lightweight scroll-spy for sticky TOC
+      var links = Array.prototype.slice.call(document.querySelectorAll('.toc a'));
+      if ('IntersectionObserver' in window && links.length) {
+        var map = {};
+        links.forEach(function (a) { map[a.getAttribute('href').slice(1)] = a; });
+        var activeId = null;
+        var io = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              var id = entry.target.id;
+              if (id && map[id] && activeId !== id) {
+                if (activeId && map[activeId]) map[activeId].classList.remove('active');
+                map[id].classList.add('active');
+                activeId = id;
+              }
+            }
+          });
+        }, { rootMargin: '-15% 0px -70% 0px', threshold: 0 });
+        chapters.forEach(function (ch) { io.observe(ch); });
+      }
+    })();
+  </script>
+</body>
+</html>

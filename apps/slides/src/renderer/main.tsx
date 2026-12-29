@@ -1,0 +1,99 @@
+import React from 'react'
+import { createRoot } from 'react-dom/client'
+import { htmlDir, htmlLang, type Lang } from '@lerche/i18n'
+import { App } from './App'
+import { installCanvasKerning } from './canvas-kerning'
+import { AudienceView } from './components/AudienceView'
+import { LocaleProvider, setModuleLang } from './i18n/locale'
+import type { UiTheme } from '../shared/ipc'
+import '@lerche/ui/tokens.css'
+import '@lerche/ui/screentip.css'
+import '@lerche/ui/ai-model-picker.css'
+import '@lerche/ui/ai-queue-strip.css'
+import '@lerche/ui/ai-usage.css'
+import '@lerche/ui/ai-skills.css'
+import '@lerche/ui/color-picker.css'
+import '@lerche/ui/dropdown.css'
+import '@lerche/ui/image-viewer.css'
+import '@lerche/ui/ribbon-collapse.css'
+import '@lerche/ui/ribbon-edge-scroll.css'
+import '@lerche/ui/markdown.css'
+import 'katex/dist/katex.min.css'
+import '@lerche/ui/ai-panel-prefs.css'
+import '@lerche/ui/ai-scope-quote.css'
+import '@lerche/ui/ai-panel-look.css'
+import '@lerche/ui/ai-composer.css'
+import '@lerche/ui/word-glyph.css'
+import './styles.css'
+import './chrome-ruler-status.css'
+import './ribbon-office.css'
+import { applyAiPanelPrefs, installDialogDrag, installScreenTips } from '@lerche/ui'
+import { connectMeasurementUnit } from './measurement-unit'
+
+installCanvasKerning()
+
+installScreenTips()
+installDialogDrag()
+
+// Canvas fillText never triggers @font-face downloads, so the bundled document fonts
+// (Carlito ↔ Calibri) must be loaded explicitly or Konva silently draws the fallback face.
+for (const variant of ['', 'bold ', 'italic ', 'italic bold ']) {
+  document.fonts?.load?.(`${variant}16px Carlito`).catch(() => {})
+  document.fonts?.load?.(`${variant}16px 'Carlito GO'`).catch(() => {})
+}
+
+// ?mode=audience: the presenter view's external-screen audience show window (created by the main process)
+const mode = new URLSearchParams(window.location.search).get('mode')
+
+// macOS windows are created with vibrancy; let the thumbnail pane show it
+// (the audience show window stays fully opaque)
+if (mode !== 'audience' && navigator.platform.toLowerCase().includes('mac'))
+  document.body.classList.add('vib')
+
+function applyTheme(theme: UiTheme): void {
+  if (theme === 'system') document.documentElement.removeAttribute('data-theme')
+  else document.documentElement.setAttribute('data-theme', theme)
+}
+
+async function bootstrap(): Promise<void> {
+  let lang: Lang = 'zh'
+  let theme: UiTheme = 'system'
+  try {
+    // per-promise catch: standalone runs have no app:get-theme handler, and
+    // that rejection must not drop a resolved language
+    ;[lang, theme] = await Promise.all([
+      window.slidesApi.getLanguage().catch(() => 'zh' as const),
+      window.slidesApi.getTheme().catch(() => 'system' as const),
+    ])
+  } catch {
+    /* dev renderer without the preload bridge */
+  }
+  setModuleLang(lang)
+  document.documentElement.lang = htmlLang(lang)
+  document.documentElement.dir = htmlDir(lang)
+  // the audience show window renders slide content only — it never themes
+  if (mode !== 'audience') {
+    applyTheme(theme)
+    window.slidesApi?.onThemeChanged(applyTheme)
+    const api = window.slidesApi
+    if (api?.getMeasurementUnit && api.onMeasurementUnitChanged)
+      connectMeasurementUnit({
+        get: api.getMeasurementUnit,
+        onChanged: api.onMeasurementUnitChanged,
+      })
+    await window.slidesApi
+      ?.getAiPanelPrefs?.()
+      .then(applyAiPanelPrefs)
+      .catch(() => {})
+    window.slidesApi?.onAiPanelPrefsChanged?.(applyAiPanelPrefs)
+  }
+  createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <LocaleProvider initial={lang}>
+        {mode === 'audience' ? <AudienceView /> : <App />}
+      </LocaleProvider>
+    </React.StrictMode>,
+  )
+}
+
+void bootstrap()

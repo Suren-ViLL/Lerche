@@ -1,0 +1,1163 @@
+import { describe, expect, it, vi } from 'vitest'
+import { createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { act } from 'react'
+import { Editor } from '@tiptap/core'
+import { NodeSelection, TextSelection } from '@tiptap/pm/state'
+import { CellSelection } from '@tiptap/pm/tables'
+import { editorExtensions, runPictureAtEvent } from '../src/renderer/editor/extensions'
+import { setGrammarFindings, setGrammarMarksHidden } from '../src/renderer/editor/grammar-marks'
+import { LocaleProvider, setModuleLang } from '../src/renderer/i18n/locale'
+import {
+  EditorContextMenu,
+  FontDialog,
+  ParagraphDialog,
+} from '../src/renderer/components/ContextMenu'
+import { insertTableAt } from '../src/renderer/components/ribbon-tabs'
+import { ignoreSpellingOnce } from '../src/renderer/editor/spell-menu'
+
+function createEditor(paraAttrs: Record<string, unknown> = {}): Editor {
+  return new Editor({
+    element: document.createElement('div'),
+    extensions: editorExtensions,
+    content: {
+      type: 'doc',
+      content: [
+        {
+          type: 'docParagraph',
+          attrs: { docxIndex: 0, ...paraAttrs },
+          content: [{ type: 'text', text: 'EVs market research' }],
+        },
+      ],
+    },
+  })
+}
+
+function select(editor: Editor, from: number, to: number) {
+  editor.view.dispatch(
+    editor.state.tr.setSelection(TextSelection.create(editor.state.doc, from, to)),
+  )
+}
+
+/** Drive a shared Dropdown (gs-dd): open the trigger, click the option by value. */
+function pickDropdown(container: Element, dd: HTMLButtonElement, value: string) {
+  act(() => dd.click())
+  const item = container.querySelector<HTMLButtonElement>(`.gs-dd-item[data-value="${value}"]`)!
+  act(() => item.click())
+}
+
+function render(element: React.ReactElement): { container: HTMLElement; unmount: () => void } {
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  act(() => root.render(createElement(LocaleProvider, { initial: 'en', children: element })))
+  return {
+    container,
+    unmount: () => {
+      act(() => root.unmount())
+      container.remove()
+    },
+  }
+}
+
+const noop = () => {}
+
+function menuProps(editor: Editor, overrides: Record<string, unknown> = {}) {
+  return {
+    editor,
+    menu: { x: 10, y: 10 },
+    onClose: noop,
+    onCommand: noop,
+    onViewImage: noop,
+    onSaveImageAs: noop,
+    ...overrides,
+  }
+}
+
+// LocaleProvider subscribes to the shell's language switch on mount
+Object.assign(window, { desktop: { onLanguageChanged: () => () => undefined } })
+
+setModuleLang('en')
+
+function openComments(container: HTMLElement) {
+  const trigger = container.querySelector<HTMLButtonElement>('[data-submenu="comments"]')!
+  act(() => trigger.click())
+  return container.querySelector<HTMLDivElement>('.ctx-submenu')!
+}
+
+describe('EditorContextMenu', () => {
+  it('disables selection-dependent items when nothing is selected', () => {
+    const editor = createEditor()
+    const { container, unmount } = render(createElement(EditorContextMenu, menuProps(editor)))
+    const byLabel = (label: string) =>
+      [...container.querySelectorAll<HTMLButtonElement>('.ctx-item')].find(
+        (b) => b.querySelector('.ctx-label')?.textContent === label,
+      )!
+    expect(byLabel('Cut').disabled).toBe(true)
+    expect(byLabel('Copy').disabled).toBe(true)
+    expect(container.querySelectorAll('.ctx-paste-btn:enabled')).toHaveLength(4)
+    openComments(container)
+    expect(byLabel('Font…').disabled).toBe(false)
+    expect(byLabel('Paragraph…').disabled).toBe(false)
+    // Word anchors a comment on the word under a collapsed caret, so this stays live
+    expect(byLabel('New Comment').disabled).toBe(false)
+    unmount()
+    editor.destroy()
+  })
+
+  it.each([1, 4, 10])('does not offer unavailable online commands at caret %d', (pos) => {
+    const editor = createEditor()
+    select(editor, pos, pos)
+    const { container, unmount } = render(createElement(EditorContextMenu, menuProps(editor)))
+    expect(container.textContent).not.toMatch(
+      /Synonyms|Translate|Thesaurus|Hide the selection from AI/,
+    )
+    expect(container.querySelector('[data-submenu="comments"]')).toBeTruthy()
+    unmount()
+    editor.destroy()
+  })
+  it('New Comment is live in an empty paragraph and beside no word, and off where there is no text', () => {
+    const newComment = (paragraph: Record<string, unknown>) => {
+      const editor = new Editor({
+        element: document.createElement('div'),
+        extensions: editorExtensions,
+        content: { type: 'doc', content: [{ type: 'docParagraph', ...paragraph }] },
+      })
+      const { container, unmount } = render(createElement(EditorContextMenu, menuProps(editor)))
+      openComments(container)
+      const item = [...container.querySelectorAll<HTMLButtonElement>('.ctx-item')].find(
+        (b) => b.querySelector('.ctx-label')?.textContent === 'New Comment',
+      )!
+      const { disabled } = item
+      unmount()
+      editor.destroy()
+      return disabled
+    }
+    expect(newComment({ attrs: { docxIndex: 0 } })).toBe(false)
+    expect(newComment({ content: [{ type: 'text', text: '... ...' }] })).toBe(false)
+    expect(newComment({ content: [{ type: 'hardBreak' }] })).toBe(true)
+  })
+
+  it('enables everything and routes New Comment / Font… when text is selected', () => {
+    const editor = createEditor()
+    select(editor, 1, 5)
+    const onCommand = vi.fn()
+    const onClose = vi.fn()
+    const { container, unmount } = render(
+      createElement(EditorContextMenu, menuProps(editor, { onCommand, onClose })),
+    )
+    const byLabel = (label: string) =>
+      [...container.querySelectorAll<HTMLButtonElement>('.ctx-item')].find(
+        (b) => b.querySelector('.ctx-label')?.textContent === label,
+      )!
+    expect(byLabel('Cut').disabled).toBe(false)
+    openComments(container)
+    expect(byLabel('New Comment').disabled).toBe(false)
+    act(() => byLabel('New Comment').click())
+    expect(onCommand).toHaveBeenLastCalledWith('insert-comment')
+    expect(onClose).toHaveBeenCalled()
+    act(() => byLabel('Font…').click())
+    expect(onCommand).toHaveBeenLastCalledWith('font-dialog')
+    unmount()
+    editor.destroy()
+  })
+
+  it('on a grammar mark: the message, the suggestions, Ignore Once and Grammar\u2026, all through commands', () => {
+    const editor = createEditor()
+    setGrammarFindings(editor, [
+      {
+        id: 'g-ctx',
+        from: 5,
+        to: 11,
+        quote: 'market',
+        message: 'Use the plural here.',
+        suggestions: ['markets', 'market\u2019s'],
+        key: 'k',
+      },
+    ])
+    const onCommand = vi.fn()
+    const labelsAt = (pos: number, mount = editor) => {
+      const { container, unmount } = render(
+        createElement(
+          EditorContextMenu,
+          menuProps(mount, { onCommand, menu: { x: 10, y: 10, pos } }),
+        ),
+      )
+      const items = [...container.querySelectorAll<HTMLButtonElement>('.ctx-menu > .ctx-item')]
+      return { items, labels: items.map((b) => b.textContent), unmount }
+    }
+    const on = labelsAt(7)
+    expect(on.labels.slice(0, 5)).toEqual([
+      'Use the plural here.',
+      'markets',
+      'market\u2019s',
+      'Ignore Once',
+      'Grammar\u2026',
+    ])
+    expect(on.items[0].disabled).toBe(true)
+    act(() => on.items[1].click())
+    expect(onCommand).toHaveBeenLastCalledWith(
+      'grammar-replace',
+      JSON.stringify({ id: 'g-ctx', text: 'markets' }),
+    )
+    act(() => on.items[3].click())
+    expect(onCommand).toHaveBeenLastCalledWith('grammar-ignore', 'g-ctx')
+    act(() => on.items[4].click())
+    expect(onCommand).toHaveBeenLastCalledWith('grammar-dialog', 'g-ctx')
+    on.unmount()
+
+    // off the mark, and while the marks are hidden, the menu is the plain one
+    const off = labelsAt(2)
+    expect(off.labels).not.toContain('Ignore Once')
+    off.unmount()
+    setGrammarMarksHidden(editor, true)
+    const hidden = labelsAt(7)
+    expect(hidden.labels).not.toContain('Ignore Once')
+    hidden.unmount()
+    setGrammarMarksHidden(editor, false)
+
+    // a document that cannot be edited still shows the finding; its suggestions are greyed out
+    editor.setEditable(false)
+    const locked = labelsAt(7)
+    expect(locked.labels[1]).toBe('markets')
+    expect(locked.items[1].disabled).toBe(true)
+    expect(locked.items[3].disabled).toBe(false)
+    locked.unmount()
+    editor.destroy()
+  })
+
+  it('on a grammar mark of an open header or a text box in text mode: the finding of that text, not of the body', () => {
+    const editor = createEditor()
+    const story = createEditor()
+    const finding = {
+      id: 'g-story',
+      from: 5,
+      to: 11,
+      quote: 'market',
+      message: 'Use the plural here.',
+      suggestions: ['markets'],
+      key: 'k',
+    }
+    setGrammarFindings(story, [finding])
+    setGrammarFindings(editor, [{ ...finding, id: 'g-body', from: 12, to: 20, quote: 'research' }])
+    const onCommand = vi.fn()
+    const labelsAt = (pos: number) => {
+      const { container, unmount } = render(
+        createElement(
+          EditorContextMenu,
+          menuProps(editor, {
+            onCommand,
+            menu: { x: 10, y: 10, pos: null, story: { editor: story, pos } },
+          }),
+        ),
+      )
+      const items = [...container.querySelectorAll<HTMLButtonElement>('.ctx-menu > .ctx-item')]
+      return { items, labels: items.map((b) => b.textContent), unmount }
+    }
+    const on = labelsAt(7)
+    expect(on.labels.slice(0, 4)).toEqual([
+      'Use the plural here.',
+      'markets',
+      'Ignore Once',
+      'Grammar\u2026',
+    ])
+    act(() => on.items[1].click())
+    expect(onCommand).toHaveBeenLastCalledWith(
+      'grammar-replace',
+      JSON.stringify({ id: 'g-story', text: 'markets' }),
+    )
+    on.unmount()
+    // where the body has a finding the story has none
+    const off = labelsAt(15)
+    expect(off.labels).not.toContain('Ignore Once')
+    off.unmount()
+    story.destroy()
+    editor.destroy()
+  })
+
+  it('keeps copy available and disables mutations in a read-only selection', () => {
+    const editor = createEditor()
+    select(editor, 1, 4)
+    editor.setEditable(false)
+    const { container, unmount } = render(createElement(EditorContextMenu, menuProps(editor)))
+    const top = Array.from(container.querySelectorAll<HTMLButtonElement>('.ctx-menu > .ctx-item'))
+    expect(top[0].disabled).toBe(true)
+    expect(top[1].disabled).toBe(false)
+    expect(container.querySelectorAll('.ctx-paste-btn:disabled')).toHaveLength(4)
+    expect(openComments(container).querySelector<HTMLButtonElement>('button')?.disabled).toBe(true)
+    unmount()
+    editor.destroy()
+  })
+})
+
+describe('FontDialog', () => {
+  it('applies font marks to the selection on OK', () => {
+    const editor = createEditor()
+    select(editor, 1, 10)
+    const { container, unmount } = render(
+      createElement(FontDialog, { editor, onDefault: noop, onClose: noop }),
+    )
+    const dds = container.querySelectorAll<HTMLButtonElement>('.gs-dd-btn')
+    // Latin font, East Asian font, font style → bold, size → 12
+    pickDropdown(container, dds[0]!, 'Arial')
+    pickDropdown(container, dds[1]!, '\u5b8b\u4f53')
+    pickDropdown(container, dds[2]!, 'bold')
+    pickDropdown(container, dds[3]!, '12')
+    const ok = [...container.querySelectorAll('button')].find((b) => b.textContent === 'OK')!
+    act(() => ok.click())
+    expect(editor.isActive('bold')).toBe(true)
+    const attrs = editor.getAttributes('docTextStyle')
+    expect(attrs.sizeHalfPoints).toBe(24)
+    // untouched fields stay as they were
+    expect(attrs.color).toBeNull()
+    // each picker writes only its own rFonts slot
+    expect(attrs.fontAscii).toBe('Arial')
+    expect(attrs.font).toBe('\u5b8b\u4f53')
+    expect(attrs.eastAsiaFont).toBe('\u5b8b\u4f53')
+    unmount()
+    editor.destroy()
+  })
+})
+
+describe('ParagraphDialog', () => {
+  it('applies alignment and spacing to the paragraph on OK', () => {
+    const editor = createEditor()
+    select(editor, 2, 2)
+    const { container, unmount } = render(createElement(ParagraphDialog, { editor, onClose: noop }))
+    pickDropdown(container, container.querySelector<HTMLButtonElement>('.gs-dd-btn')!, 'center')
+    const ok = [...container.querySelectorAll('button')].find((b) => b.textContent === 'OK')!
+    act(() => ok.click())
+    expect(editor.getAttributes('docParagraph').align).toBe('center')
+    unmount()
+    editor.destroy()
+  })
+
+  it('resolves visual left/right against the paragraph direction (LTR)', () => {
+    const editor = createEditor({ align: 'right' })
+    select(editor, 2, 2)
+    const { container, unmount } = render(createElement(ParagraphDialog, { editor, onClose: noop }))
+    const alignDd = container.querySelector<HTMLButtonElement>('.gs-dd-btn')!
+    expect(alignDd.dataset.value).toBe('right')
+    pickDropdown(container, alignDd, 'left')
+    const ok = [...container.querySelectorAll('button')].find((b) => b.textContent === 'OK')!
+    act(() => ok.click())
+    // visual left is the start side in LTR → stored as null
+    expect(editor.getAttributes('docParagraph').align).toBeNull()
+    unmount()
+    editor.destroy()
+  })
+
+  it('shows the start side as Right in RTL and stores visual left explicitly', () => {
+    const editor = createEditor({ bidi: true })
+    select(editor, 2, 2)
+    const { container, unmount } = render(createElement(ParagraphDialog, { editor, onClose: noop }))
+    const alignDd = container.querySelector<HTMLButtonElement>('.gs-dd-btn')!
+    // unset align in an RTL paragraph renders right, so the dialog shows Right
+    expect(alignDd.dataset.value).toBe('right')
+    pickDropdown(container, alignDd, 'left')
+    const ok = [...container.querySelectorAll('button')].find((b) => b.textContent === 'OK')!
+    act(() => ok.click())
+    // visual left is the end side in RTL → stored explicitly
+    expect(editor.getAttributes('docParagraph').align).toBe('left')
+    unmount()
+    editor.destroy()
+  })
+
+  it('clears the align attr when re-selecting the start side in RTL', () => {
+    const editor = createEditor({ bidi: true, align: 'left' })
+    select(editor, 2, 2)
+    const { container, unmount } = render(createElement(ParagraphDialog, { editor, onClose: noop }))
+    const alignDd = container.querySelector<HTMLButtonElement>('.gs-dd-btn')!
+    expect(alignDd.dataset.value).toBe('left')
+    pickDropdown(container, alignDd, 'right')
+    const ok = [...container.querySelectorAll('button')].find((b) => b.textContent === 'OK')!
+    act(() => ok.click())
+    expect(editor.getAttributes('docParagraph').align).toBeNull()
+    unmount()
+    editor.destroy()
+  })
+})
+
+/** the top-level rows of the open menu, a separator as '---' */
+const outline = (container: HTMLElement) =>
+  [...container.querySelector('.ctx-menu')!.children].map((row) =>
+    row.classList.contains('ctx-paste-row')
+      ? row.getAttribute('aria-label')
+      : row.classList.contains('ctx-sep')
+        ? '---'
+        : (row.matches('.ctx-item') ? row : row.querySelector(':scope > .ctx-item'))?.querySelector(
+            '.ctx-label',
+          )?.textContent,
+  )
+
+describe('EditorContextMenu picture items', () => {
+  it('targets the clicked inline picture and routes the crop and turn commands', async () => {
+    const src = 'data:image/png;base64,AAAA'
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'docParagraph',
+            content: [
+              { type: 'text', text: 'AB' },
+              { type: 'docInlineImage', attrs: { widthPx: 100, heightPx: 70, dataUrl: src } },
+            ],
+          },
+        ],
+      },
+    })
+    const img = editor.view.dom.querySelector('img.doc-inline-img')!
+    expect(runPictureAtEvent(editor.view, img, 0, 0)).toBeNull()
+    const hit = runPictureAtEvent(editor.view, img, 0, 0, true)
+    expect(hit?.pos).toBe(3)
+    editor.view.dispatch(
+      editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, hit!.pos)),
+    )
+    const onCommand = vi.fn()
+    const { container, unmount } = render(
+      createElement(
+        EditorContextMenu,
+        menuProps(editor, { menu: { x: 5, y: 5, imageSrc: src }, onCommand }),
+      ),
+    )
+    const button = (name: string) =>
+      [...container.querySelectorAll<HTMLButtonElement>('.ctx-item')].find(
+        (el) => el.querySelector('.ctx-label')?.textContent === name,
+      )!
+    expect(outline(container).slice(0, 8)).toEqual([
+      'Cut',
+      'Copy',
+      'Paste',
+      '---',
+      'Crop',
+      'Auto Crop',
+      'Rotate',
+      'Wrap Text',
+    ])
+    expect(outline(container)).not.toContain('Group')
+    expect(outline(container)).not.toContain('Bring to Front')
+    act(() => button('Rotate').click())
+    act(() => button('Rotate Left 90°').click())
+    expect(onCommand).toHaveBeenLastCalledWith('picture-rotate', '-90')
+    act(() => button('Flip Horizontal').click())
+    expect(onCommand).toHaveBeenLastCalledWith('picture-flip', 'h')
+    act(() => button('Crop').click())
+    expect(onCommand).toHaveBeenLastCalledWith('picture-edit', 'crop')
+    expect(button('Auto Crop').disabled).toBe(false)
+    expect(button('View Alt Text…').disabled).toBe(false)
+    expect(button('Insert Caption…').disabled).toBe(false)
+    await act(async () => {})
+    unmount()
+    editor.destroy()
+  })
+
+  const labels = (container: HTMLElement) =>
+    [...container.querySelectorAll('.ctx-label')].map((el) => el.textContent)
+
+  it('a preview without an editable node only offers saving and viewing', () => {
+    const editor = createEditor()
+    const plain = render(createElement(EditorContextMenu, menuProps(editor)))
+    expect(labels(plain.container)).not.toContain('View Image')
+    plain.unmount()
+
+    const onViewImage = vi.fn()
+    const onSaveImageAs = vi.fn()
+    const src = 'data:image/png;base64,AAAA'
+    const { container, unmount } = render(
+      createElement(
+        EditorContextMenu,
+        menuProps(editor, { menu: { x: 10, y: 10, imageSrc: src }, onViewImage, onSaveImageAs }),
+      ),
+    )
+    const byLabel = (label: string) =>
+      [...container.querySelectorAll<HTMLButtonElement>('.ctx-item')].find(
+        (b) => b.querySelector('.ctx-label')?.textContent === label,
+      )!
+    const names = labels(container)
+    expect(names).toEqual(['Save as Picture…', 'View Image'])
+    byLabel('View Image').click()
+    byLabel('Save as Picture…').click()
+    expect(onViewImage).toHaveBeenCalledWith(src)
+    expect(onSaveImageAs).toHaveBeenCalledWith(src)
+    unmount()
+  })
+
+  it('Change Picture offers the file, the icons and the clipboard; the clipboard only when it holds a picture', async () => {
+    const src = 'data:image/png;base64,AAAA'
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: {
+        type: 'doc',
+        content: [
+          { type: 'docProtected', attrs: { blockType: 'image', imageDataUrl: src } },
+          { type: 'docParagraph', content: [{ type: 'text', text: 'body' }] },
+        ],
+      },
+    })
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 0)))
+    const open = async (types: string[]) => {
+      Object.assign(navigator, { clipboard: { read: () => Promise.resolve([{ types }]) } })
+      const onCommand = vi.fn()
+      const shown = render(
+        createElement(
+          EditorContextMenu,
+          menuProps(editor, { menu: { x: 10, y: 10, imageSrc: src }, onCommand }),
+        ),
+      )
+      await act(async () => {})
+      const change = [...shown.container.querySelectorAll<HTMLButtonElement>('.ctx-item')].find(
+        (b) => b.querySelector('.ctx-label')?.textContent === 'Change Picture',
+      )!
+      act(() => {
+        change.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      })
+      const items = [
+        ...shown.container.querySelectorAll<HTMLButtonElement>('.ctx-submenu .ctx-item'),
+      ]
+      return { ...shown, items, onCommand }
+    }
+
+    const text = await open(['text/plain'])
+    expect(text.items.map((b) => b.textContent)).toEqual([
+      'From a File…',
+      'From Icons…',
+      'From Clipboard…',
+    ])
+    expect(text.items.map((b) => b.disabled)).toEqual([false, false, true])
+    act(() => text.items[1].click())
+    expect(text.onCommand).toHaveBeenLastCalledWith('picture-replace-icon')
+    text.unmount()
+
+    // a picture in a format that is neither written as it is nor drawn again as PNG does not count
+    const other = await open(['image/svg+xml'])
+    expect(other.items[2].disabled).toBe(true)
+    other.unmount()
+    for (const redrawn of ['image/webp', 'image/bmp', 'image/tiff']) {
+      const offered = await open([redrawn])
+      expect(offered.items[2].disabled).toBe(false)
+      offered.unmount()
+    }
+
+    const picture = await open(['text/html', 'image/png'])
+    expect(picture.items[2].disabled).toBe(false)
+    act(() => picture.items[2].click())
+    expect(picture.onCommand).toHaveBeenLastCalledWith('picture-replace-clipboard')
+    picture.unmount()
+    editor.destroy()
+  })
+})
+
+describe('EditorContextMenu — Word hyperlink / field / spelling items', () => {
+  const byLabel = (container: Element, label: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>('.ctx-item')].find(
+      (b) => b.querySelector('.ctx-label')?.textContent === label,
+    )
+  const labels = (container: Element) =>
+    [...container.querySelectorAll('.ctx-label')].map((el) => el.textContent)
+
+  function linkEditor() {
+    return new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'docParagraph',
+            attrs: { docxIndex: 0 },
+            content: [
+              { type: 'text', text: 'see ' },
+              {
+                type: 'text',
+                text: 'the site',
+                marks: [{ type: 'link', attrs: { href: 'https://example.com/a' } }],
+              },
+              { type: 'text', text: ' now' },
+            ],
+          },
+        ],
+      },
+    })
+  }
+
+  it('replaces Hyperlink… with Edit / Open / Copy / Remove on a link run', () => {
+    const editor = linkEditor()
+    const onOpenLink = vi.fn()
+    const onCommand = vi.fn()
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.assign(navigator, { clipboard: { writeText } })
+    // "see " = 1..5, link = 5..13; the pointer position is what counts, not the caret
+    const { container, unmount } = render(
+      createElement(
+        EditorContextMenu,
+        menuProps(editor, { menu: { x: 10, y: 10, pos: 8 }, onOpenLink, onCommand }),
+      ),
+    )
+    const names = labels(container)
+    expect(names).not.toContain('Hyperlink…')
+    expect(names.slice(-5)).toEqual([
+      'Edit Hyperlink…',
+      'Open Hyperlink',
+      'Copy Hyperlink',
+      'Remove Hyperlink',
+      'Comment',
+    ])
+    act(() => byLabel(container, 'Open Hyperlink')!.click())
+    expect(onOpenLink).toHaveBeenCalledWith('https://example.com/a')
+    act(() => byLabel(container, 'Copy Hyperlink')!.click())
+    expect(writeText).toHaveBeenCalledWith('https://example.com/a')
+    act(() => byLabel(container, 'Edit Hyperlink…')!.click())
+    expect(onCommand).toHaveBeenLastCalledWith('insert-link')
+    expect([editor.state.selection.from, editor.state.selection.to]).toEqual([5, 13])
+    act(() => byLabel(container, 'Remove Hyperlink')!.click())
+    expect(editor.state.doc.textContent).toBe('see the site now')
+    expect(editor.state.doc.nodeAt(6)!.marks).toHaveLength(0)
+    unmount()
+    editor.destroy()
+  })
+
+  it('offers only Open / Copy on a TOC entry and keeps Hyperlink… off links', () => {
+    const editor = linkEditor()
+    const toc = render(
+      createElement(
+        EditorContextMenu,
+        menuProps(editor, {
+          menu: { x: 10, y: 10, pos: 2, link: { href: '#_Toc1', toc: true, tocTitle: 'Intro' } },
+          onOpenLink: () => {},
+        }),
+      ),
+    )
+    expect(byLabel(toc.container, 'Edit Hyperlink…')!.disabled).toBe(true)
+    expect(byLabel(toc.container, 'Open Hyperlink')!.disabled).toBe(false)
+    expect(byLabel(toc.container, 'Remove Hyperlink')!.disabled).toBe(true)
+    toc.unmount()
+
+    const plain = render(
+      createElement(EditorContextMenu, menuProps(editor, { menu: { x: 10, y: 10, pos: 2 } })),
+    )
+    expect(labels(plain.container)).toContain('Hyperlink…')
+    expect(labels(plain.container)).not.toContain('Open Hyperlink')
+    plain.unmount()
+    editor.destroy()
+  })
+
+  it('adds Toggle Field Codes and Edit Field… on an inline field', () => {
+    const editor = new Editor({
+      element: document.createElement('div'),
+      extensions: editorExtensions,
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'docParagraph',
+            attrs: { docxIndex: 0 },
+            content: [
+              { type: 'text', text: 'Page ' },
+              {
+                type: 'text',
+                text: '7',
+                marks: [{ type: 'instrField', attrs: { instr: 'PAGE' } }],
+              },
+            ],
+          },
+        ],
+      },
+    })
+    const onEditField = vi.fn()
+    const onUpdateFields = vi.fn()
+    const { container, unmount } = render(
+      createElement(
+        EditorContextMenu,
+        menuProps(editor, { menu: { x: 10, y: 10, pos: 6 }, onEditField, onUpdateFields }),
+      ),
+    )
+    const names = labels(container)
+    const at = names.indexOf('Update Field')
+    expect(names.slice(at, at + 3)).toEqual(['Update Field', 'Toggle Field Codes', 'Edit Field…'])
+    act(() => byLabel(container, 'Edit Field…')!.click())
+    expect(onEditField).toHaveBeenCalledWith(expect.objectContaining({ instr: 'PAGE', from: 6 }))
+    act(() => byLabel(container, 'Toggle Field Codes')!.click())
+    expect(editor.view.dom.querySelector('.doc-field-code')?.textContent).toBe('{ PAGE }')
+    unmount()
+    editor.destroy()
+  })
+
+  it('a marked word lists its items in Word order and runs each through a command', () => {
+    const editor = createEditor()
+    const onCommand = vi.fn()
+    const { container, unmount } = render(
+      createElement(
+        EditorContextMenu,
+        menuProps(editor, {
+          menu: { x: 10, y: 10, pos: 2, spell: { word: 'EVs', suggestions: ['Eve'] } },
+          onCommand,
+        }),
+      ),
+    )
+    expect(labels(container).slice(0, 6)).toEqual([
+      'Eve',
+      'Ignore Once',
+      'Ignore All',
+      'Add to Dictionary',
+      'AutoCorrect',
+      'Spelling…',
+    ])
+    act(() => byLabel(container, 'Ignore All')!.click())
+    expect(onCommand).toHaveBeenLastCalledWith('spell-ignore-all', 'EVs')
+    act(() => byLabel(container, 'Add to Dictionary')!.click())
+    expect(onCommand).toHaveBeenLastCalledWith('spell-add-word', 'EVs')
+    act(() => byLabel(container, 'Eve')!.click())
+    expect(onCommand.mock.lastCall![0]).toBe('spell-replace')
+    expect(JSON.parse(onCommand.mock.lastCall![1])).toEqual({
+      pos: 2,
+      word: 'EVs',
+      to: 'Eve',
+      marked: true,
+    })
+    unmount()
+    editor.destroy()
+  })
+
+  it('an occurrence set aside by Ignore Once has no spelling section, even while the browser still marks it', () => {
+    const editor = createEditor()
+    ignoreSpellingOnce(editor, { from: 1, to: 4 })
+    const { container, unmount } = render(
+      createElement(
+        EditorContextMenu,
+        menuProps(editor, {
+          menu: { x: 10, y: 10, pos: 2, spell: { word: 'EVs', suggestions: ['Eve'] } },
+        }),
+      ),
+    )
+    expect(labels(container)[0]).toBe('Cut')
+    unmount()
+    editor.destroy()
+  })
+
+  it('a misspelled word the browser never marked gets the same items from the dictionary', () => {
+    const editor = createEditor()
+    Object.assign(window.desktop, {
+      spellIsMisspelled: (word: string) => word === 'EVs',
+      spellSuggestions: () => ['Eves', 'Evs'],
+    })
+    const onCommand = vi.fn()
+    // a bare caret inside the word, no data from the browser
+    editor.commands.setTextSelection(2)
+    const { container, unmount } = render(
+      createElement(EditorContextMenu, menuProps(editor, { onCommand })),
+    )
+    expect(labels(container).slice(0, 3)).toEqual(['Eves', 'Evs', 'Ignore Once'])
+    act(() => byLabel(container, 'Spelling…')!.click())
+    expect(onCommand).toHaveBeenLastCalledWith('tools-spelling', '1')
+    // the AutoCorrect submenu repeats the suggestions
+    const auto = byLabel(container, 'AutoCorrect')!
+    act(() => {
+      auto.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+    })
+    const pair = [...container.querySelectorAll<HTMLButtonElement>('.ctx-submenu .ctx-item')]
+    expect(pair.map((b) => b.textContent)).toEqual(['Eves', 'Evs'])
+    act(() => pair[1].click())
+    expect(onCommand.mock.lastCall![0]).toBe('spell-autocorrect')
+    expect(JSON.parse(onCommand.mock.lastCall![1])).toMatchObject({ word: 'EVs', to: 'Evs' })
+    unmount()
+
+    // a word that is spelled right gets no spelling section
+    editor.commands.setTextSelection(8)
+    const plain = render(createElement(EditorContextMenu, menuProps(editor)))
+    expect(labels(plain.container)[0]).toBe('Cut')
+    plain.unmount()
+    Object.assign(window.desktop, { spellIsMisspelled: undefined, spellSuggestions: undefined })
+    editor.destroy()
+  })
+})
+
+describe('EditorContextMenu — comment, note and tracked-change scenes', () => {
+  const labels = (container: Element) =>
+    [...container.querySelectorAll('.ctx-label')].map((el) => el.textContent)
+  const byLabel = (container: Element, label: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>('.ctx-item')].find(
+      (b) => b.querySelector('.ctx-label')?.textContent === label,
+    )
+
+  it('a comment balloon shows Reply, Delete and Resolve only; a resolved one Reopen', () => {
+    const editor = createEditor()
+    const onCommand = vi.fn()
+    const open = render(
+      createElement(
+        EditorContextMenu,
+        menuProps(editor, {
+          menu: { x: 10, y: 10, pos: 2, commentId: 'c1', balloon: true },
+          comment: { id: 'c1', done: false },
+          onCommand,
+        }),
+      ),
+    )
+    expect(labels(open.container)).toEqual([
+      'Reply To Comment',
+      'Delete Comment',
+      'Resolve Comment',
+    ])
+    act(() => byLabel(open.container, 'Resolve Comment')!.click())
+    expect(onCommand).toHaveBeenLastCalledWith('comment-resolve', 'c1')
+    open.unmount()
+
+    const done = render(
+      createElement(
+        EditorContextMenu,
+        menuProps(editor, {
+          menu: { x: 10, y: 10, pos: 2, commentId: 'c1', balloon: true },
+          comment: { id: 'c1', done: true },
+          onCommand,
+        }),
+      ),
+    )
+    expect(labels(done.container)).toEqual(['Reply To Comment', 'Delete Comment', 'Reopen Comment'])
+    expect(byLabel(done.container, 'Reply To Comment')!.disabled).toBe(true)
+    act(() => byLabel(done.container, 'Reopen Comment')!.click())
+    expect(onCommand).toHaveBeenLastCalledWith('comment-reopen', 'c1')
+    done.unmount()
+    editor.destroy()
+  })
+
+  it('the anchor text keeps the text menu with Reply, Delete and Resolve live, as Word lists them', () => {
+    const editor = createEditor()
+    const onCommand = vi.fn()
+    const { container, unmount } = render(
+      createElement(
+        EditorContextMenu,
+        menuProps(editor, {
+          menu: { x: 10, y: 10, pos: 2 },
+          comment: { id: 'c1', done: false },
+          onCommand,
+        }),
+      ),
+    )
+    expect(outline(container)).toEqual([
+      'Cut',
+      'Copy',
+      'Paste Options',
+      '---',
+      'Font…',
+      'Paragraph…',
+      '---',
+      'Hyperlink…',
+      'Comment',
+    ])
+    const panel = openComments(container)
+    expect(Array.from(panel.querySelectorAll('.ctx-label'), (el) => el.textContent)).toEqual([
+      'New Comment',
+      'Reply To Comment',
+      'Delete Comment',
+      'Resolve Comment',
+    ])
+    act(() => byLabel(container, 'Reply To Comment')!.click())
+    expect(onCommand).toHaveBeenLastCalledWith('comment-reply', 'c1')
+    unmount()
+    editor.destroy()
+  })
+
+  it('keeps the local link and comment commands and omits removed features', () => {
+    const editor = createEditor()
+    select(editor, 1, 4)
+    const { container, unmount } = render(
+      createElement(
+        EditorContextMenu,
+        menuProps(editor, { comment: { id: null, done: false }, onRedact: noop }),
+      ),
+    )
+    const rows = outline(container)
+    expect(rows.slice(-2)).toEqual(['Hyperlink…', 'Comment'])
+    expect(rows).not.toContain('Hide the selection from AI')
+    for (const gone of ['Paste as Plain Text', 'Edit comment', 'Track Changes'])
+      expect(rows, gone).not.toContain(gone)
+    unmount()
+    editor.destroy()
+  })
+
+  it('a note text gets the note items alone; its mark in the body adds them to the text menu', () => {
+    const editor = createEditor()
+    const onCommand = vi.fn()
+    const text = render(
+      createElement(
+        EditorContextMenu,
+        menuProps(editor, {
+          menu: { x: 10, y: 10, note: { kind: 'footnote', id: '4', at: 'text' } },
+          onCommand,
+        }),
+      ),
+    )
+    expect(labels(text.container)).toEqual([
+      'Go to Footnote',
+      'Note Options…',
+      'Convert to Endnote',
+    ])
+    act(() => byLabel(text.container, 'Go to Footnote')!.click())
+    expect(onCommand).toHaveBeenLastCalledWith('note-goto', 'footnote:ref:4')
+    text.unmount()
+
+    const mark = render(
+      createElement(
+        EditorContextMenu,
+        menuProps(editor, {
+          menu: { x: 10, y: 10, pos: 2, note: { kind: 'endnote', id: '2', at: 'ref' } },
+          onCommand,
+        }),
+      ),
+    )
+    const names = labels(mark.container)
+    expect(names[0]).toBe('Cut')
+    expect(names).toEqual(
+      expect.arrayContaining(['Go to Endnote', 'Note Options…', 'Convert to Footnote']),
+    )
+    act(() => byLabel(mark.container, 'Convert to Footnote')!.click())
+    expect(onCommand).toHaveBeenLastCalledWith('note-convert', 'endnote:2')
+    act(() => byLabel(mark.container, 'Note Options…')!.click())
+    expect(onCommand).toHaveBeenLastCalledWith('insert-footnote-dialog', undefined)
+    mark.unmount()
+    editor.destroy()
+  })
+
+  it('a tracked insertion or deletion is named and offered at the top', () => {
+    const editor = createEditor()
+    const onRange = vi.fn()
+    const revisionsOf = (kind: 'ins' | 'del' | 'rPrChange') => ({
+      at: [{ from: 1, to: 4, kind }],
+      any: true,
+      onRange,
+      onAll: noop,
+    })
+    const ins = render(
+      createElement(
+        EditorContextMenu,
+        menuProps(editor, { menu: { x: 10, y: 10, pos: 2 }, revisions: revisionsOf('ins') }),
+      ),
+    )
+    expect(labels(ins.container).slice(0, 3)).toEqual([
+      'Accept Insertion',
+      'Reject Insertion',
+      'Cut',
+    ])
+    act(() => byLabel(ins.container, 'Accept Insertion')!.click())
+    expect(onRange).toHaveBeenLastCalledWith('accept', expect.objectContaining({ kind: 'ins' }))
+    // the document-wide items stay where they were, at the end
+    expect(labels(ins.container).slice(-2)).toEqual(['Accept All Changes', 'Reject All Changes'])
+    ins.unmount()
+
+    const del = render(
+      createElement(
+        EditorContextMenu,
+        menuProps(editor, { menu: { x: 10, y: 10, pos: 2 }, revisions: revisionsOf('del') }),
+      ),
+    )
+    expect(labels(del.container).slice(0, 2)).toEqual(['Accept Deletion', 'Reject Deletion'])
+    del.unmount()
+
+    const fmt = render(
+      createElement(
+        EditorContextMenu,
+        menuProps(editor, { menu: { x: 10, y: 10, pos: 2 }, revisions: revisionsOf('rPrChange') }),
+      ),
+    )
+    expect(labels(fmt.container).slice(0, 2)).toEqual(['Accept Change', 'Reject Change'])
+    fmt.unmount()
+    editor.destroy()
+  })
+})
+
+describe('EditorContextMenu \u2014 table items run the shared table commands', () => {
+  const tableEditor = () => {
+    const editor = createEditor()
+    insertTableAt(editor, 2, 2)
+    const cells: number[] = []
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.spec.tableRole?.endsWith('cell')) cells.push(pos)
+    })
+    return { editor, cells }
+  }
+  const selectCells = (editor: Editor, anchor: number, head: number) =>
+    editor.view.dispatch(
+      editor.state.tr.setSelection(CellSelection.create(editor.state.doc, anchor, head)),
+    )
+  const open = (editor: Editor, overrides: Record<string, unknown> = {}) => {
+    const onCommand = vi.fn()
+    const view = render(
+      createElement(
+        EditorContextMenu,
+        menuProps(editor, { onCommand, comment: { id: null, done: false }, ...overrides }),
+      ),
+    )
+    const byLabel = (label: string) =>
+      [...view.container.querySelectorAll<HTMLButtonElement>('.ctx-item')].find((b) =>
+        b.querySelector('.ctx-label')?.textContent?.startsWith(label),
+      )!
+    return { ...view, onCommand, byLabel }
+  }
+
+  it('a caret in a cell gets the menu Word shows there, each item a shared command', () => {
+    const { editor, cells } = tableEditor()
+    editor.commands.setTextSelection(cells[0] + 2)
+    const { container, unmount, onCommand, byLabel } = open(editor)
+    act(() => {
+      // React synthesizes onMouseEnter from bubbling mouseover
+      byLabel('Insert').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      byLabel('Insert').dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }))
+    })
+    act(() => byLabel('Insert Above').click())
+    expect(onCommand).toHaveBeenLastCalledWith('table-insert-rows-above')
+    act(() => byLabel('Table Properties').click())
+    expect(onCommand).toHaveBeenLastCalledWith('table-properties')
+    act(() => byLabel('Delete Cells').click())
+    expect(onCommand).toHaveBeenLastCalledWith('table-delete-cells')
+    act(() => byLabel('Split Cells').click())
+    expect(onCommand).toHaveBeenLastCalledWith('table-split-cells')
+    expect(outline(container)).toEqual([
+      'Cut',
+      'Copy',
+      'Paste Options',
+      '---',
+      'Insert',
+      'Delete Cells…',
+      'Split Cells…',
+      '---',
+      'Cell Alignment',
+      'Table Options',
+      'Table Properties…',
+      '---',
+      'Comment',
+    ])
+    act(() => byLabel('Table Options').click())
+    act(() => byLabel('Borders and Shading').click())
+    expect(onCommand).toHaveBeenLastCalledWith('format-borders-shading')
+    act(() => byLabel('Text Direction').click())
+    expect(onCommand).toHaveBeenLastCalledWith('format-text-direction')
+    unmount()
+    editor.destroy()
+  })
+
+  it('shows the local table and comment commands without a redaction action', () => {
+    const { editor, cells } = tableEditor()
+    editor.commands.setTextSelection(cells[0] + 2)
+    const { container, unmount } = open(editor, { onRedact: noop })
+    expect(outline(container).slice(-5)).toEqual([
+      'Cell Alignment',
+      'Table Options',
+      'Table Properties…',
+      '---',
+      'Comment',
+    ])
+    expect(outline(container)).not.toContain('Hide the selection from AI')
+    unmount()
+    editor.destroy()
+  })
+
+  it('a selected row swaps in Delete Rows, Merge Cells and Distribute, the comment items after the table', () => {
+    const { editor, cells } = tableEditor()
+    selectCells(editor, cells[0], cells[1])
+    const { container, unmount, onCommand, byLabel } = open(editor)
+    expect(outline(container)).toEqual([
+      'Cut',
+      'Copy',
+      'Paste Options',
+      '---',
+      'Insert',
+      'Delete Rows',
+      'Merge Cells',
+      '---',
+      'Cell Alignment',
+      'Table Options',
+      'Table Properties…',
+      '---',
+      'Comment',
+    ])
+    act(() => byLabel('Table Options').click())
+    act(() => byLabel('Delete Rows').click())
+    expect(onCommand).toHaveBeenLastCalledWith('table-delete-rows')
+    act(() => byLabel('Merge Cells').click())
+    expect(onCommand).toHaveBeenLastCalledWith('table-merge-cells')
+    act(() => byLabel('Distribute Rows Evenly').click())
+    expect(onCommand).toHaveBeenLastCalledWith('table-distribute-rows')
+    act(() => byLabel('Distribute Columns Evenly').click())
+    expect(onCommand).toHaveBeenLastCalledWith('table-distribute-columns')
+    unmount()
+    editor.destroy()
+  })
+
+  it('a selected column offers Delete Columns, the whole table Delete Table, one cell alone Delete Cells\u2026', () => {
+    const { editor, cells } = tableEditor()
+    const deleteItem = () => {
+      const { container, unmount } = open(editor)
+      const rows = outline(container)
+      unmount()
+      return rows[rows.indexOf('Insert') + 1]
+    }
+    selectCells(editor, cells[0], cells[2])
+    expect(deleteItem()).toBe('Delete Columns')
+    selectCells(editor, cells[0], cells[3])
+    expect(deleteItem()).toBe('Delete Table')
+    selectCells(editor, cells[0], cells[0])
+    expect(deleteItem()).toBe('Delete Cells…')
+    editor.destroy()
+  })
+
+  it('a table selected as a whole, as its move handle selects it, gets Delete Table and a live Merge Cells', () => {
+    const { editor } = tableEditor()
+    let tablePos = -1
+    editor.state.doc.descendants((node, pos) => {
+      if (tablePos < 0 && node.type.name === 'docTable') tablePos = pos
+    })
+    editor.view.dispatch(
+      editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, tablePos)),
+    )
+    const { container, unmount, byLabel } = open(editor)
+    const rows = outline(container)
+    expect(rows.slice(rows.indexOf('Insert'), rows.indexOf('Cell Alignment'))).toEqual([
+      'Insert',
+      'Delete Table',
+      'Merge Cells',
+      '---',
+    ])
+    act(() => byLabel('Table Options').click())
+    expect(byLabel('Distribute Rows Evenly').disabled).toBe(false)
+    expect(byLabel('Distribute Columns Evenly').disabled).toBe(false)
+    expect(byLabel('Merge Cells').disabled).toBe(false)
+    unmount()
+    editor.destroy()
+  })
+})
+
+describe('EditorContextMenu — submenu viewport fit', () => {
+  it.each([
+    [600, 200, 560],
+    [500, 4500, 8],
+    [50, 80, 45],
+  ])('places a fixed panel at row %d with height %d', (y, h, expected) => {
+    const editor = createEditor()
+    const rect = HTMLElement.prototype.getBoundingClientRect
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(h)
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(200)
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      return this.classList.contains('ctx-item-wrap')
+        ? ({ top: y, left: 780, right: 1020 } as DOMRect)
+        : rect.call(this)
+    }
+    const { container, unmount } = render(createElement(EditorContextMenu, menuProps(editor)))
+    try {
+      const panel = openComments(container)
+      expect(panel.classList.contains('ctx-submenu-scroll')).toBe(true)
+      expect(panel.style.position).toBe('fixed')
+      expect(panel.style.left).toBe('583px')
+      expect(panel.style.top).toBe(expected + 'px')
+      expect(panel.style.maxHeight).toBe('calc(100vh - 16px)')
+    } finally {
+      unmount()
+      editor.destroy()
+      height.mockRestore()
+      width.mockRestore()
+      HTMLElement.prototype.getBoundingClientRect = rect
+    }
+  })
+})

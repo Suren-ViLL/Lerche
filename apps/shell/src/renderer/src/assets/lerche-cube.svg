@@ -1,0 +1,11 @@
+<svg width="240" height="240" viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Minimalist dark rounded square container -->
+  <rect width="240" height="240" rx="54" fill="#141414"/>
+  <!-- Minimalist white isometric cube (clean three-face shading for crisp depth) -->
+  <!-- Top face -->
+  <path d="M120 48L182 84L120 120L58 84L120 48Z" fill="#FFFFFF"/>
+  <!-- Left face -->
+  <path d="M58 84L120 120V192L58 156V84Z" fill="#E6E6E6"/>
+  <!-- Right face -->
+  <path d="M182 84L120 120V192L182 156V84Z" fill="#CFCFCF"/>
+</svg>
