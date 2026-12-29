@@ -261,7 +261,7 @@ describe('source splice', () => {
     let files: string[]
     try {
       root = execSync('git rev-parse --show-toplevel', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-      files = execSync('git ls-files -- "*.md"', { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      files = execSync('git -c core.quotepath=false ls-files -- "*.md"', { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
         .split('\n')
         .filter(Boolean)
     } catch {
