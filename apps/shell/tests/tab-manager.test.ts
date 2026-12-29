@@ -1522,3 +1522,88 @@ describe('tab sleep (background renderers released to free memory)', () => {
     expect(manager.findDocsTabByPath('/work/OldName.docx')).toBeUndefined()
   })
 })
+
+describe('untouched blank draft zero-cost placeholders', () => {
+  it('immediately collapses previous untouched blank sheets when opening new blank sheets and revives on activation', async () => {
+    let reviveCount = 0
+    const openBlankSheet = (name: string) => {
+      const suggestedPath = `/docs/${name}`
+      return manager.openSheetsTab(`/tmp/${name}`, {
+        title: name,
+        blankDraft: {
+          suggestedPath,
+          revive: () => {
+            reviveCount++
+            const view = createSheetsView({ includeAiHandlers: false, openingWorkbook: true }) as never
+            return { view, filePath: `/tmp/revived-${reviveCount}-${name}` }
+          },
+        },
+      })
+    }
+
+    const s1 = openBlankSheet('Untitled 1.xlsx')
+    const view1 = lastCreatedView(createSheetsView)
+    const s2 = openBlankSheet('Untitled 2.xlsx')
+    const view2 = lastCreatedView(createSheetsView)
+    const s3 = openBlankSheet('Untitled 3.xlsx')
+
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(view1.webContents.close).toHaveBeenCalledTimes(1)
+    expect(view2.webContents.close).toHaveBeenCalledTimes(1)
+    expect(manager.list().map((t) => t.id)).toEqual(['home', s1, s2, s3])
+    expect(manager.list().every((t) => t.dormant === undefined)).toBe(true)
+    expect(manager.hasBlankSuggestedPath('sheets', '/docs/Untitled 1.xlsx')).toBe(true)
+    expect(manager.hasBlankSuggestedPath('sheets', '/docs/Untitled 2.xlsx')).toBe(true)
+
+    manager.activateTab(s1)
+    expect(reviveCount).toBe(1)
+    expect(manager.list().find((t) => t.id === s1)?.active).toBe(true)
+    expect(lastCreatedView(createSheetsView).setVisible).toHaveBeenLastCalledWith(true)
+  })
+
+  it('never collapses a blank draft once the user has edited it (dirty)', async () => {
+    const s1 = manager.openSheetsTab('/tmp/u1.xlsx', {
+      title: 'u1.xlsx',
+      blankDraft: { suggestedPath: '/docs/u1.xlsx' },
+    })
+    const view1 = lastCreatedView(createSheetsView)
+    sheetsPendingEditCount.mockImplementation((id: number) => (id === view1.webContents.id ? 1 : 0))
+
+    manager.openSheetsTab('/tmp/u2.xlsx', {
+      title: 'u2.xlsx',
+      blankDraft: { suggestedPath: '/docs/u2.xlsx' },
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(view1.webContents.close).not.toHaveBeenCalled()
+    expect(await manager.collapseBlankTab(s1)).toBe(false)
+  })
+
+  it('closes a collapsed blank placeholder cleanly without querying dirty state or prompting', async () => {
+    const d1 = manager.openDocsTab(undefined, { newBlank: true })
+    const view1 = lastCreatedView(createDocsView)
+    manager.openDocsTab(undefined, { newBlank: true })
+    await new Promise<void>((r) => setImmediate(r))
+    expect(view1.webContents.close).toHaveBeenCalledTimes(1)
+
+    docsQueryDirty.mockClear()
+    await manager.closeTab(d1)
+    expect(docsQueryDirty).not.toHaveBeenCalled()
+    expect(manager.list().some((t) => t.id === d1)).toBe(false)
+  })
+
+  it('allows detaching a collapsed blank placeholder by reviving it first', async () => {
+    const s1 = manager.openDocsTab(undefined, { newBlank: true })
+    manager.openDocsTab(undefined, { newBlank: true })
+    await new Promise<void>((r) => setImmediate(r))
+
+    expect(manager.canDetachTab(s1)).toBe(true)
+    const detached = manager.detachTab(s1)
+    expect(detached).not.toBeNull()
+    expect(detached!.kind).toBe('docs')
+    expect(detached!.view).toBeDefined()
+  })
+})

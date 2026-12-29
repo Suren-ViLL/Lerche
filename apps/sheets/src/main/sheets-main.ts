@@ -2833,7 +2833,8 @@ export function createSheetsView(
 ): WebContentsView {
   const client = sidecar ?? new XlsxSidecarClient(resolveSidecarPath())
   sidecar = client
-  client.start()
+  // Only prewarm xlsx-sidecar when opening a real workbook; blank sheets start it lazily on first file op.
+  if (options.openingWorkbook) client.start()
   const view = new WebContentsView({
     webPreferences: {
       preload: runtime.preloadPath,

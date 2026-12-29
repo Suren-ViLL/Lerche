@@ -98,7 +98,7 @@ import { isNumericIdentifierText } from './cell-warning'
 import { consumePendingUndoCarry, hasPendingUndoCarry, undoRedoStacks } from './undo-carry'
 import { dropLostPoints, dropStackPoints, rollbackStanding, undoItemsFrom } from './ai-rollback'
 import { createSaveGate, shouldRunSaveTick } from './save-scheduler'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
   useAutoSavePref,
   addTokenUsage,
@@ -201,8 +201,12 @@ import {
   workbookCellCounts,
 } from './load-budget'
 import { installReplaceAutoSearch } from './replace-autosearch'
-import { FindReplacePanel } from './FindReplacePanel'
-import { SpellingDialog } from './SpellingDialog'
+const FindReplacePanel = lazy(() =>
+  import('./FindReplacePanel').then((m) => ({ default: m.FindReplacePanel })),
+)
+const SpellingDialog = lazy(() =>
+  import('./SpellingDialog').then((m) => ({ default: m.SpellingDialog })),
+)
 import { spellcheckEnabled, storeSpellcheckEnabled } from './spellcheck-pref'
 import {
   installCrossHighlight,
@@ -619,17 +623,30 @@ import { EncryptedWorkbookPasswordDialog } from './EncryptedWorkbookPasswordDial
 import { ChangeWorkbookPasswordDialog } from './ChangeWorkbookPasswordDialog'
 import { ToastHost } from './toast'
 import { showToast } from './toast-bus'
-import { AdvancedFilterDialog, type AdvancedFilterColumn } from './AdvancedFilterDialog'
-import { EquationDialog } from './EquationDialog'
-import { IconsDialog } from './IconsDialog'
-import { RecommendedChartsDialog } from './RecommendedChartsDialog'
+import type { AdvancedFilterColumn } from './AdvancedFilterDialog'
+const AdvancedFilterDialog = lazy(() =>
+  import('./AdvancedFilterDialog').then((m) => ({ default: m.AdvancedFilterDialog })),
+)
+const EquationDialog = lazy(() =>
+  import('./EquationDialog').then((m) => ({ default: m.EquationDialog })),
+)
+const IconsDialog = lazy(() =>
+  import('./IconsDialog').then((m) => ({ default: m.IconsDialog })),
+)
+const RecommendedChartsDialog = lazy(() =>
+  import('./RecommendedChartsDialog').then((m) => ({ default: m.RecommendedChartsDialog })),
+)
 import { installPictureTransfer } from './picture-paste'
 import { installCellImageClear } from './cell-image-clear'
 import { cellHoldsPicture } from './cell-image-float'
 import { installCellImageEditGuard, installCellImagePreview } from './cell-image-preview'
 import { installWheelZoomSteps } from './wheel-zoom'
-import { ScreenshotDialog } from './ScreenshotDialog'
-import { SymbolDialog } from './SymbolDialog'
+const ScreenshotDialog = lazy(() =>
+  import('./ScreenshotDialog').then((m) => ({ default: m.ScreenshotDialog })),
+)
+const SymbolDialog = lazy(() =>
+  import('./SymbolDialog').then((m) => ({ default: m.SymbolDialog })),
+)
 import {
   calculateNow,
   calculateSheet,
@@ -647,7 +664,9 @@ import {
 } from './formula-values'
 import { SlicerFieldPicker, SlicerPanels, type SlicerUiState } from './SlicerPanel'
 import { WatchWindowPanel, watchKey, type WatchCell, type WatchRowValue } from './WatchWindowPanel'
-import { ExternalLinksPanel } from './ExternalLinksPanel'
+const ExternalLinksPanel = lazy(() =>
+  import('./ExternalLinksPanel').then((m) => ({ default: m.ExternalLinksPanel })),
+)
 import { breakExternalLinkFlow, updateExternalLinksFlow } from './external-links-flow'
 import { externalFileTarget } from './external-link-target'
 import { applyExternalLinkValues, journalExternalLinkLiterals } from './univer-sync'
@@ -734,7 +753,7 @@ export function App({
         if (!state) return
         state.measuredWrapRows.clear()
         state.rowColStyleKeys.clear()
-      }, 15_000),
+      }, 5_000),
     [],
   )
   /**
@@ -6908,6 +6927,7 @@ export function App({
           onCancel={() => setRedactDialog(null)}
         />
       )}
+      <Suspense fallback={null}>
       {findReplaceService && (
         <FindReplacePanel
           service={findReplaceService}
@@ -7157,6 +7177,7 @@ export function App({
           onClose={() => setLinksOpen(false)}
         />
       )}
+      </Suspense>
     </>
   )
 

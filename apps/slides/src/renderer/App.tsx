@@ -3389,7 +3389,7 @@ export function App() {
     window.addEventListener('mousedown', onDown, true)
     return () => window.removeEventListener('mousedown', onDown, true)
   }, [])
-  useEffect(() => onTabHidden(clearAnimationPathCache, 15_000), [])
+  useEffect(() => onTabHidden(clearAnimationPathCache, 5_000), [])
   const overlayOpen = useEscOverlayOpen()
   const notesAutocorrectRef = useFieldAutocorrect()
   const thesaurusPane = thesaurus && (

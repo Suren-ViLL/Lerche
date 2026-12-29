@@ -317,10 +317,12 @@ import { createWhiteboardControl, createWhiteboardTargetResolver } from './mcp/w
 import { boardReadout } from './mcp/tools/whiteboard-tools'
 import {
   configureSheetsRuntime,
+  createSheetsView,
   exportSheetsPdfHeadless,
   hasActiveQueuedWorkbook,
   installSheetsMenu,
   markSheetsShuttingDown,
+  queueWorkbookForView,
   resolveSheetsSessionPath,
   discardSheetsRecovery,
   markSheetsUnsavedNew,
@@ -363,6 +365,7 @@ import {
   cleanupStalePdfDrafts,
   configurePdfRuntime,
   createPdfDraftFile,
+  createPdfView,
   flushPdfSave,
   isPdfUnsavedDraft,
   pdfCarriesOldVersions,
@@ -5327,13 +5330,69 @@ function routeDocumentPath(
  * file to edit, hence the backing workbook rather than the in-memory blank grid.
  * Falls back to a file in the default folder, then to the in-memory blank tab.
  */
+function writeTempAtomicallySync(targetPath: string, bytes: Uint8Array): void {
+  const staging = `${targetPath}.${randomUUID()}.tmp`
+  writeFileSync(staging, bytes)
+  renameSync(staging, targetPath)
+}
+
+function makeBlankSheetReviver(suggestedPath: string, blankBytes: Uint8Array) {
+  return () => {
+    try {
+      const nextTempDir = join(app.getPath('temp'), 'lerche-imports', randomUUID())
+      mkdirSync(nextTempDir, { recursive: true })
+      const nextBacking = join(nextTempDir, basename(suggestedPath))
+      writeTempAtomicallySync(nextBacking, blankBytes)
+      markSheetsUnsavedNew(nextBacking, suggestedPath, nextTempDir)
+      markSheetsUntitledPath(nextBacking)
+      const view = createSheetsView({ includeAiHandlers: false, openingWorkbook: true })
+      queueWorkbookForView(view.webContents, nextBacking)
+      startQueuedWorkbookNudge()
+      return { view, filePath: nextBacking }
+    } catch (err) {
+      console.warn('[shell] blank sheet revive failed, opening in-memory blank view:', err)
+      return { view: createSheetsView({ includeAiHandlers: false, openingWorkbook: false }) }
+    }
+  }
+}
+
+function makeBlankPdfReviver(
+  reservation: { readonly reservationId: string; readonly suggestedPath: string },
+  blankBytes: Uint8Array,
+) {
+  return () => {
+    try {
+      const tempDir = join(
+        app.getPath('temp'),
+        'lerche-pdf-drafts',
+        `${process.pid}-${randomUUID()}`,
+      )
+      mkdirSync(tempDir, { recursive: true })
+      const tempPath = join(tempDir, `${randomUUID()}.pdf`)
+      writeTempAtomicallySync(tempPath, blankBytes)
+      return {
+        view: createPdfView(tempPath, { ...reservation, tempPath, tempDir }),
+      }
+    } catch (err) {
+      console.warn('[shell] blank PDF revive failed:', err)
+      return null
+    }
+  }
+}
+
 async function newSheetTab(recoverAs?: string): Promise<void> {
   // recoverAs: the would-be path of a new workbook whose recovery copy
   // survived a crash; the sheets module offers it under that name
   const dir = newFileDir('sheet')
   let suggestedPath = recoverAs ?? uniquePathIn(dir, `${tm('untitledSheet')}.xlsx`)
   // nothing is on disk yet, so two new tabs would otherwise be promised the same name
-  for (let i = 2; !recoverAs && sheetsSuggestedPathTaken(suggestedPath); i++)
+  for (
+    let i = 2;
+    !recoverAs &&
+    (sheetsSuggestedPathTaken(suggestedPath) ||
+      Boolean(tabManager?.hasBlankSuggestedPath('sheets', suggestedPath)));
+    i++
+  )
     suggestedPath = uniquePathIn(dir, `${tm('untitledSheet')} ${i}.xlsx`)
   try {
     // under the import root so the session-close cleanup removes it like an import copy
@@ -5351,7 +5410,16 @@ async function newSheetTab(recoverAs?: string): Promise<void> {
     }
     // eligible for content-derived auto-rename after the first AI generation
     markSheetsUntitledPath(backingPath)
-    tabManager?.openSheetsTab(backingPath)
+    const blankDraft = recoverAs
+      ? undefined
+      : {
+          suggestedPath,
+          revive: makeBlankSheetReviver(suggestedPath, await blankXlsxBuffer()),
+        }
+    tabManager?.openSheetsTab(backingPath, {
+      title: basename(suggestedPath),
+      ...(blankDraft ? { blankDraft } : {}),
+    })
     startQueuedWorkbookNudge()
     // no recent-file entry yet: there is no user-visible file until it is saved
     recordStarPromptDocOpen()
@@ -5491,7 +5559,7 @@ function openBlankSlidesTabForMcp(): number {
 
 function newSlideTab(): void {
   try {
-    bindPendingDir('slide', tabManager?.openSlidesTab())
+    bindPendingDir('slide', tabManager?.openSlidesTab(undefined, { blankDraft: {} }))
     recordStarPromptDocOpen()
     analytics.track('file_new', { kind: 'pptx' })
   } catch (err) {
@@ -5501,7 +5569,7 @@ function newSlideTab(): void {
 
 function newMarkdownTab(): void {
   try {
-    bindPendingDir('markdown', tabManager?.openMarkdownTab())
+    bindPendingDir('markdown', tabManager?.openMarkdownTab(undefined, { blankDraft: {} }))
     recordStarPromptDocOpen()
     analytics.track('file_new', { kind: 'md' })
   } catch (err) {
@@ -5512,7 +5580,8 @@ function newMarkdownTab(): void {
 function newWhiteboardTab(opts?: NewFileOpts): void {
   try {
     rememberPendingDir('whiteboard', opts)
-    tabManager?.openWhiteboardTab(undefined, newFileDir('whiteboard'))
+    const dir = newFileDir('whiteboard')
+    tabManager?.openWhiteboardTab(undefined, dir, { blankDraft: { folder: dir } })
   } catch (err) {
     surfaceNewTabError(err)
   }
@@ -5520,7 +5589,7 @@ function newWhiteboardTab(opts?: NewFileOpts): void {
 
 function newHtmlTab(): void {
   try {
-    bindPendingDir('html', tabManager?.openHtmlTab())
+    bindPendingDir('html', tabManager?.openHtmlTab(undefined, { blankDraft: {} }))
     recordStarPromptDocOpen()
     analytics.track('file_new', { kind: 'html' })
   } catch (err) {
@@ -5537,7 +5606,11 @@ function newHtmlTab(): void {
  */
 async function newPdfTab(): Promise<void> {
   const targetDir = newFileDir('pdf')
-  const reservation = reservePdfDraftPath(targetDir, `${tm('untitledPdf')}.pdf`, existsSync)
+  const reservation = reservePdfDraftPath(
+    targetDir,
+    `${tm('untitledPdf')}.pdf`,
+    (p) => existsSync(p) || Boolean(tabManager?.hasBlankSuggestedPath('pdf', p)),
+  )
   let backing: { tempPath: string; tempDir: string } | null = null
   try {
     backing = await createPdfDraftFile(app.getPath('temp'), await blankPdfBuffer())
@@ -5545,6 +5618,10 @@ async function newPdfTab(): Promise<void> {
     tabManager.openPdfTab(backing.tempPath, {
       title: basename(reservation.suggestedPath),
       draft: { ...reservation, ...backing },
+      blankDraft: {
+        suggestedPath: reservation.suggestedPath,
+        revive: makeBlankPdfReviver(reservation, await blankPdfBuffer()),
+      },
     })
     recordStarPromptDocOpen()
     analytics.track('file_new', { kind: 'pdf' })
@@ -8089,6 +8166,13 @@ async function runHeadlessExportEntry(
 
 app.commandLine.appendSwitch('disk-cache-size', String(32 * 1024 * 1024))
 app.commandLine.appendSwitch('disable-background-networking')
+// Consolidate same-module tabs (`lerche-app://<module>`) into one shared renderer process
+// per module instead of spawning N OS processes for N tabs of the same format.
+if (process.env.LERCHE_DISABLE_PROCESS_PER_SITE !== '1') {
+  app.commandLine.appendSwitch('process-per-site')
+}
+// Allow hidden tabs under Yellow/Red dynamic memory pressure to compact V8 heap pages back to OS.
+app.commandLine.appendSwitch('js-flags', '--expose-gc')
 app.whenReady().then(async () => {
   // No editor needs device capture or location. Only the top-level editor
   // may request clipboard reads; embedded documents cannot opt themselves in.

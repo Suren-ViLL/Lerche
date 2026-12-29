@@ -1,14 +1,22 @@
 /**
- * Which background tabs to put to sleep. Pure: the tab manager feeds it a
- * snapshot and acts on the ids it returns.
+ * Dynamic memory regulation & background tab policy.
+ * Pure: the tab manager feeds it process/system memory snapshots and tab
+ * metadata, and acts on the decisions it returns.
  *
- * Every live editor tab is its own renderer process plus its share of the GPU
- * process, and neither shrinks while the tab is merely hidden (measured:
- * about 250 MB per Docs tab, released only when the webContents is
- * destroyed). So a tab that has not been looked at for a while is destroyed
- * and rebuilt from its file on return — but only once there are more live
- * tabs than the machine comfortably holds, so a handful of tabs never pays
- * the reload.
+ * Architecture (v0.19.0):
+ * - Same-origin tabs share one renderer process per module (`--process-per-site`),
+ *   so opening N tabs of the same format never multiplies OS processes.
+ * - Untouched blank drafts (`!filePath && !dirty`) collapse to ~1 KB placeholders
+ *   shortly after leaving foreground (or immediately on consecutive New), keeping
+ *   memory flat O(1) even when creating dozens of blank tabs.
+ * - Content tabs are regulated by live Green / Yellow / Red memory watermarks
+ *   rather than aggressive fixed-time destruction:
+ *     * Green  (< 1.2 GiB WS, >= 30% OS free RAM): L1 light cache trim only, all live.
+ *     * Yellow (1.2-2.5 GiB WS or < 30% OS free RAM): L2 non-destructive deep trim
+ *       (clear rebuildable caches + compact hidden V8 heaps), all live.
+ *     * Red    (> 2.5 GiB WS or > 30% total RAM, or < 15% free RAM while app > 900 MiB):
+ *       L3 emergency guard sleeps the single oldest clean saved background tab per sweep
+ *       while strictly protecting active, pinned, audible, and unsaved/dirty tabs.
  */
 
 export interface SleepCandidate {
@@ -26,10 +34,65 @@ export interface SleepPolicy {
   deepIdleMs?: number | undefined
 }
 
+export type MemoryZone = 'green' | 'yellow' | 'red'
+export type DynamicPressureLevel = 'normal' | 'moderate' | 'critical'
+
+export interface MemorySnapshot {
+  /** Sum of working sets across all Lerche processes (bytes) */
+  readonly appWorkingSetBytes: number
+  /** Currently available physical memory on the host (bytes) */
+  readonly freeSystemBytes: number
+  /** Total physical memory on the host (bytes) */
+  readonly totalSystemBytes: number
+}
+
+const MIB = 1024 * 1024
+const GIB = 1024 * MIB
+
 export const DEFAULT_IDLE_MS = 3 * 60_000
 export const SLEEP_SWEEP_INTERVAL_MS = 60_000
-/** share of physical memory the app's processes may use before idleness stops mattering */
+/** Dynamic regulator cadence: lightweight check; skips metrics when <= 1 tab */
+export const REGULATOR_SWEEP_INTERVAL_MS = 15_000
+/** Grace period before an untouched background blank draft collapses to a ~1 KB placeholder */
+export const BLANK_DRAFT_COLLAPSE_MS = 2_500
+/** share of physical memory the app's processes may use before Red emergency reclaim */
 export const MEMORY_BUDGET_SHARE = 0.3
+/** Green -> Yellow threshold on app working set (1.2 GiB) */
+export const YELLOW_APP_WS_BYTES = Math.round(1.2 * GIB)
+/** Red threshold ceiling on app working set (2.5 GiB, capped by 30% physical RAM) */
+export const RED_APP_WS_BYTES = Math.round(2.5 * GIB)
+/** Free host RAM ratio below which Yellow L2 trim engages */
+export const YELLOW_FREE_RAM_SHARE = 0.3
+/** Free host RAM ratio below which Red L3 guard engages (if app is non-trivial) */
+export const RED_FREE_RAM_SHARE = 0.15
+/** App working set floor before system-wide low RAM triggers Red L3 on Lerche */
+export const RED_MIN_APP_WS_FOR_SYSTEM_PRESSURE = 900 * MIB
+
+/** Classify live host + app memory into Green / Yellow / Red dynamic regulation zones. */
+export function classifyMemoryZone(snapshot: MemorySnapshot): MemoryZone {
+  const { appWorkingSetBytes, freeSystemBytes, totalSystemBytes } = snapshot
+  const total = Math.max(1, totalSystemBytes)
+  const redCap = Math.min(RED_APP_WS_BYTES, total * MEMORY_BUDGET_SHARE)
+  const freeShare = freeSystemBytes / total
+
+  if (
+    appWorkingSetBytes > redCap ||
+    (freeShare < RED_FREE_RAM_SHARE && appWorkingSetBytes > RED_MIN_APP_WS_FOR_SYSTEM_PRESSURE)
+  ) {
+    return 'red'
+  }
+  if (appWorkingSetBytes > YELLOW_APP_WS_BYTES || freeShare < YELLOW_FREE_RAM_SHARE) {
+    return 'yellow'
+  }
+  return 'green'
+}
+
+/** Map a dynamic memory zone to the IPC pressure level delivered to hidden renderers. */
+export function pressureLevelForZone(zone: MemoryZone): DynamicPressureLevel {
+  if (zone === 'red') return 'critical'
+  if (zone === 'yellow') return 'moderate'
+  return 'normal'
+}
 
 /** Reserve space for other applications even on high-memory machines. */
 export function defaultMaxLiveTabs(totalMemoryBytes: number): number {

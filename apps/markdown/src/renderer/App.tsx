@@ -184,7 +184,7 @@ export default function App() {
   const [fmText, setFmText] = useState('')
   // Persisted so a closed AI panel stays closed on next launch (docs/slides parity)
   const [aiOpen, setAiOpen] = useState(() => aiPanelInitiallyOpen('mdapp.showAi'))
-  useEffect(() => onTabHidden(invalidateWikiHeads, 15_000), [])
+  useEffect(() => onTabHidden(invalidateWikiHeads, 5_000), [])
   // the sidebar switch is a soft hide; it closes the panel when it turns off
   // the setting still closes the panel when turned off; collapsed, it leaves no rail either way
   useAiSidebarEnabled(setAiOpen)

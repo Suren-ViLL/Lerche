@@ -571,7 +571,7 @@ export function App({ initial, api }: { initial: Snapshot; api: WhiteboardApi })
   const aiSidebarEnabled = useAiSidebarEnabled(setAiOpen)
   const { side: aiSide } = useAiPanelPrefs()
   useEffect(() => rememberAiPanelOpen('whiteboard.showAi', aiOpen), [aiOpen])
-  useEffect(() => onTabHidden(releaseMeasureCanvas, 15_000), [])
+  useEffect(() => onTabHidden(releaseMeasureCanvas, 5_000), [])
   const [aiAsked, setAiAsked] = useState<{ text: string; nonce: number }>()
   // experimental voice control hands a request to the panel from the main process
   useEffect(() => {

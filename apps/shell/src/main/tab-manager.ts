@@ -1,7 +1,7 @@
 import { WHITEBOARD_NAME } from '../../../whiteboard/src/shared/name'
 import { basename, join, resolve } from 'node:path'
 import { realpathSync } from 'node:fs'
-import { freemem } from 'node:os'
+import { freemem, totalmem } from 'node:os'
 import {
   createWhiteboardView,
   requestWhiteboardClose,
@@ -57,19 +57,38 @@ import {
   slidesIsDirty,
 } from '../../../slides/src/main/slides-main'
 import { rendererUrl, safeExternalUrl } from '@lerche/electron-utils'
-import { TAB_VISIBILITY_CHANNEL } from '@lerche/electron-utils/tab-visibility'
+import {
+  TAB_MEMORY_PRESSURE_CHANNEL,
+  TAB_VISIBILITY_CHANNEL,
+  type MemoryPressureLevel,
+} from '@lerche/electron-utils/tab-visibility'
 import type { DocumentTabKind, OpenDocumentTab, TabKind, TabSummary } from '../shared/tabs-api'
 import { isSettledRect, tabStripHeight } from '../shared/tab-drag-geometry'
 import { mostRecentlyActive } from './whiteboard-insert'
 import { fileTitle } from './app-routing'
 import {
+  BLANK_DRAFT_COLLAPSE_MS,
+  classifyMemoryZone,
   DEFAULT_IDLE_MS,
   defaultMaxLiveTabs,
-  MEMORY_BUDGET_SHARE,
+  pressureLevelForZone,
+  REGULATOR_SWEEP_INTERVAL_MS,
   sleepOrder,
-  SLEEP_SWEEP_INTERVAL_MS,
+  type MemorySnapshot,
+  type MemoryZone,
   type SleepPolicy,
 } from './tab-hibernation'
+
+/** Lightweight metadata allowing an untouched blank draft to collapse to ~1 KB while backgrounded
+ *  and seamlessly recreate its editor view when the user returns to the tab. */
+export interface BlankDraftSpec {
+  /** Reserved suggested save path (Sheets / PDF) kept unique while collapsed */
+  suggestedPath?: string
+  /** Initial default folder (Whiteboard) */
+  folder?: string
+  /** Custom synchronous reviver for temp-backed blank drafts (Sheets / PDF) */
+  revive?: () => { view: WebContentsView; filePath?: string } | null
+}
 
 /** a tab lifted out of the strip with its live view: what "Open in New Window",
  *  tear-off and dock hand back and forth between the shell and a detached window */
@@ -101,6 +120,12 @@ interface TabRecord {
   pinned?: boolean
   /** renderer destroyed to free memory; `view` is null until the tab is shown again */
   dormant?: boolean
+  /** untouched newly created blank draft eligible for zero-cost background placeholder collapse */
+  blankDraft?: BlankDraftSpec
+  /** blank draft currently held as a ~1 KB placeholder (`view` is null, visibly normal in strip) */
+  blankPlaceholder?: boolean
+  /** short grace timer before collapsing a backgrounded untouched blank draft */
+  blankCollapseTimer?: ReturnType<typeof setTimeout>
 }
 
 const HOME_ID = 'home'
@@ -137,6 +162,7 @@ export class TabManager {
   private spareSheetsView: WebContentsView | null = null
   private spareSheetsAttached = false
   private spareSheetsTimer: ReturnType<typeof setTimeout> | null = null
+  private lastMemoryZone: MemoryZone = 'green'
 
   constructor(
     private readonly shellWindow: BrowserWindow,
@@ -172,6 +198,10 @@ export class TabManager {
       // Electron leaves child WebContentsView renderers alive after the window closes.
       this.discardSpareSheetsView()
       for (const tab of this.tabs) {
+        if (tab.blankCollapseTimer) {
+          clearTimeout(tab.blankCollapseTimer)
+          tab.blankCollapseTimer = undefined
+        }
         const view = tab.view
         tab.view = null
         if (view) destroyView(tab.kind, view)
@@ -335,6 +365,18 @@ export class TabManager {
     this.layout()
   }
 
+  /** Whether any open or collapsed blank draft has already reserved `candidatePath` */
+  hasBlankSuggestedPath(kind: TabKind, candidatePath: string): boolean {
+    const wanted = normalizePathKey(candidatePath)
+    if (!wanted) return false
+    return this.tabs.some(
+      (t) =>
+        t.kind === kind &&
+        t.blankDraft?.suggestedPath !== undefined &&
+        normalizePathKey(t.blankDraft.suggestedPath) === wanted,
+    )
+  }
+
   /** files open in any tab, for the open-documents registry */
   openFilePaths(): string[] {
     return this.tabs.flatMap((t) => (t.filePath ? [t.filePath] : []))
@@ -364,7 +406,7 @@ export class TabManager {
    */
   async openDocuments(): Promise<OpenDocumentTab[]> {
     const tabs = this.tabs.filter(
-      (tab) => tab.kind !== 'home' && !tab.present && (tab.view || tab.dormant),
+      (tab) => tab.kind !== 'home' && !tab.present && (tab.view || tab.dormant || tab.blankPlaceholder),
     )
     return Promise.all(
       tabs.map(async (tab) => ({
@@ -440,6 +482,7 @@ export class TabManager {
       aiContent?: AiDocContent
       resultDoc?: ResultDoc
       afterTabId?: string
+      blankDraft?: BlankDraftSpec
     },
   ): string {
     const view = createDocsView(openPath)
@@ -455,6 +498,9 @@ export class TabManager {
       afterTabId === undefined
         ? -1
         : this.tabs.findIndex((tab) => tab.kind === 'docs' && tab.id === afterTabId)
+    const blankDraft =
+      options?.blankDraft ??
+      (!openPath && options?.newBlank && !options.aiContent && !options.resultDoc ? {} : undefined)
     this.insertTab(
       {
         id,
@@ -464,14 +510,19 @@ export class TabManager {
         title: openPath ? basename(openPath) : this.untitled('docs', 'Lerche Docs'),
         filePath: openPath,
         canonicalKey: canonicalPath(openPath),
+        ...(blankDraft ? { blankDraft } : {}),
       },
       targetIndex < 0 ? undefined : targetIndex + 1,
     )
     this.activateTab(id)
+    if (blankDraft) this.collapseBackgroundBlankDrafts(id)
     return id
   }
 
-  openSheetsTab(openPath?: string, options?: { newBlank?: boolean }): string {
+  openSheetsTab(
+    openPath?: string,
+    options?: { newBlank?: boolean; blankDraft?: BlankDraftSpec; title?: string },
+  ): string {
     if (options?.newBlank) setSheetsNewBlank()
     const spare = this.takeSpareSheetsView()
     const view =
@@ -490,25 +541,29 @@ export class TabManager {
       view.setVisible(false)
     }
     this.trackHtmlFullScreen(view)
+    const blankDraft = options?.blankDraft ?? (!openPath && options?.newBlank ? {} : undefined)
     this.insertTab({
       id,
       lastActiveAt: Date.now(),
       kind: 'sheets',
       view,
-      title: openPath ? basename(openPath) : this.untitled('sheets', 'Sheets'),
+      title: options?.title ?? (openPath ? basename(openPath) : this.untitled('sheets', 'Sheets')),
       filePath: openPath,
       canonicalKey: canonicalPath(openPath),
+      ...(blankDraft ? { blankDraft } : {}),
     })
     this.activateTab(id)
+    if (blankDraft) this.collapseBackgroundBlankDrafts(id)
     return id
   }
 
-  openSlidesTab(openPath?: string): string {
+  openSlidesTab(openPath?: string, options?: { blankDraft?: BlankDraftSpec }): string {
     const view = createSlidesView(openPath)
     const id = `t${this.nextId++}`
     this.shellWindow.contentView.addChildView(view)
     view.setVisible(false)
     this.trackHtmlFullScreen(view)
+    const blankDraft = options?.blankDraft
     this.insertTab({
       id,
       lastActiveAt: Date.now(),
@@ -517,14 +572,16 @@ export class TabManager {
       title: openPath ? basename(openPath) : this.untitled('slides', 'Slides'),
       filePath: openPath,
       canonicalKey: canonicalPath(openPath),
+      ...(blankDraft ? { blankDraft } : {}),
     })
     this.activateTab(id)
+    if (blankDraft) this.collapseBackgroundBlankDrafts(id)
     return id
   }
 
   openPdfTab(
     openPath: string,
-    options?: { title?: string; draft?: PdfDraftAttachment },
+    options?: { title?: string; draft?: PdfDraftAttachment; blankDraft?: BlankDraftSpec },
   ): string {
     const view = createPdfView(openPath, options?.draft)
     const id = `t${this.nextId++}`
@@ -532,6 +589,7 @@ export class TabManager {
     view.setVisible(false)
     this.trackHtmlFullScreen(view)
     const formalPath = options?.draft ? undefined : openPath
+    const blankDraft = options?.blankDraft
     this.insertTab({
       id,
       kind: 'pdf',
@@ -540,8 +598,10 @@ export class TabManager {
       filePath: formalPath,
       canonicalKey: canonicalPath(formalPath),
       lastActiveAt: Date.now(),
+      ...(blankDraft ? { blankDraft } : {}),
     })
     this.activateTab(id)
+    if (blankDraft) this.collapseBackgroundBlankDrafts(id)
     return id
   }
 
@@ -580,12 +640,13 @@ export class TabManager {
     wc.reload()
   }
 
-  openMarkdownTab(openPath?: string): string {
+  openMarkdownTab(openPath?: string, options?: { blankDraft?: BlankDraftSpec }): string {
     const view = createMarkdownView(openPath)
     const id = `t${this.nextId++}`
     this.shellWindow.contentView.addChildView(view)
     view.setVisible(false)
     this.trackHtmlFullScreen(view)
+    const blankDraft = options?.blankDraft
     this.insertTab({
       id,
       lastActiveAt: Date.now(),
@@ -594,16 +655,23 @@ export class TabManager {
       title: openPath ? basename(openPath) : this.untitled('markdown', 'Markdown'),
       filePath: openPath,
       canonicalKey: canonicalPath(openPath),
+      ...(blankDraft ? { blankDraft } : {}),
     })
     this.activateTab(id)
+    if (blankDraft) this.collapseBackgroundBlankDrafts(id)
     return id
   }
 
-  openWhiteboardTab(openPath?: string, folder?: string): string {
+  openWhiteboardTab(
+    openPath?: string,
+    folder?: string,
+    options?: { blankDraft?: BlankDraftSpec },
+  ): string {
     const view = createWhiteboardView(openPath, folder)
     const id = `t${this.nextId++}`
     this.shellWindow.contentView.addChildView(view)
     view.setVisible(false)
+    const blankDraft = options?.blankDraft
     this.insertTab({
       id,
       lastActiveAt: Date.now(),
@@ -612,8 +680,10 @@ export class TabManager {
       title: openPath ? fileTitle(openPath) : this.untitled('whiteboard', WHITEBOARD_NAME),
       filePath: openPath,
       canonicalKey: canonicalPath(openPath),
+      ...(blankDraft ? { blankDraft: { ...blankDraft, folder } } : {}),
     })
     this.activateTab(id)
+    if (blankDraft) this.collapseBackgroundBlankDrafts(id)
     return id
   }
 
@@ -636,12 +706,13 @@ export class TabManager {
     )
   }
 
-  openHtmlTab(openPath?: string): string {
+  openHtmlTab(openPath?: string, options?: { blankDraft?: BlankDraftSpec }): string {
     const view = createHtmlView(openPath)
     const id = `t${this.nextId++}`
     this.shellWindow.contentView.addChildView(view)
     view.setVisible(false)
     this.trackHtmlFullScreen(view)
+    const blankDraft = options?.blankDraft
     this.insertTab({
       id,
       lastActiveAt: Date.now(),
@@ -650,8 +721,10 @@ export class TabManager {
       title: openPath ? basename(openPath) : this.untitled('html', 'HTML'),
       filePath: openPath,
       canonicalKey: canonicalPath(openPath),
+      ...(blankDraft ? { blankDraft } : {}),
     })
     this.activateTab(id)
+    if (blankDraft) this.collapseBackgroundBlankDrafts(id)
     return id
   }
 
@@ -677,7 +750,12 @@ export class TabManager {
   activateTab(id: string): void {
     const target = this.tabs.find((t) => t.id === id)
     if (!target) return
-    if (target.dormant) this.reviveTab(target)
+    if (target.blankCollapseTimer) {
+      clearTimeout(target.blankCollapseTimer)
+      target.blankCollapseTimer = undefined
+    }
+    if (target.blankPlaceholder) this.reviveBlankTab(target)
+    else if (target.dormant) this.reviveTab(target)
     const now = Date.now()
     const previous = this.tabs.find((t) => t.id === this.activeId)
     if (previous) {
@@ -694,12 +772,16 @@ export class TabManager {
         previous.view.webContents.setBackgroundThrottling(true)
         previous.view.webContents.send?.(TAB_VISIBILITY_CHANNEL, false)
       }
+      if (previous.blankDraft && !previous.blankPlaceholder) {
+        this.scheduleBlankDraftCollapse(previous)
+      }
     }
     if (target.view) {
       target.view.setVisible(true)
       if (!target.view.webContents.isDestroyed()) {
         target.view.webContents.setBackgroundThrottling(false)
         target.view.webContents.send?.(TAB_VISIBILITY_CHANNEL, true)
+        target.view.webContents.send?.(TAB_MEMORY_PRESSURE_CHANNEL, 'normal' satisfies MemoryPressureLevel)
       }
     }
     const bounds = this.contentBounds()
@@ -784,6 +866,12 @@ export class TabManager {
   setTabFileFor(webContentsId: number, filePath: string): void {
     const tab = this.tabs.find((t) => t.view?.webContents.id === webContentsId)
     if (!tab) return
+    if (tab.blankCollapseTimer) {
+      clearTimeout(tab.blankCollapseTimer)
+      tab.blankCollapseTimer = undefined
+    }
+    tab.blankDraft = undefined
+    tab.blankPlaceholder = false
     this.unindexTabPath(tab)
     tab.filePath = filePath
     tab.canonicalKey = canonicalPath(filePath)
@@ -979,6 +1067,10 @@ export class TabManager {
     if (idx < 0) return
     if (this.htmlFullScreenId === id) this.htmlFullScreenId = null
     const [removed] = this.tabs.splice(idx, 1)
+    if (removed.blankCollapseTimer) {
+      clearTimeout(removed.blankCollapseTimer)
+      removed.blankCollapseTimer = undefined
+    }
     this.unindexTabPath(removed)
     if (removed.filePath && !removed.present)
       this.closedListener?.({ kind: removed.kind, filePath: removed.filePath })
@@ -1078,9 +1170,128 @@ export class TabManager {
     tab.activationVersion = (tab.activationVersion ?? 0) + 1
   }
 
-  /** a sleeping tab asked for by its webContents (agents, CLI, menus) wakes in the background */
+  /**
+   * Collapse an untouched newly created blank draft in the background into a
+   * ~1 KB placeholder (`view = null`) so creating dozens of blank tabs never
+   * multiplies renderer memory linearly. Returns true if collapsed.
+   */
+  async collapseBlankTab(id: string): Promise<boolean> {
+    const tab = this.tabs.find((t) => t.id === id)
+    if (
+      !tab ||
+      tab.id === this.activeId ||
+      !tab.blankDraft ||
+      tab.blankPlaceholder ||
+      !this.isLive(tab) ||
+      tab.pinned ||
+      tab.present ||
+      this.closingIds.has(tab.id) ||
+      this.htmlFullScreenId === tab.id
+    ) {
+      return false
+    }
+    if (tab.blankCollapseTimer) {
+      clearTimeout(tab.blankCollapseTimer)
+      tab.blankCollapseTimer = undefined
+    }
+    const checkedView = tab.view
+    const checkedActivationVersion = tab.activationVersion ?? 0
+    const checkedDocVersion = tab.docVersion ?? 0
+    const checkedFilePath = tab.filePath
+    if (await this.tabIsDirty(tab)) {
+      // User already typed/edited this draft — permanently promote out of blank-draft status.
+      tab.blankDraft = undefined
+      return false
+    }
+    if (
+      tab.view !== checkedView ||
+      tab.id === this.activeId ||
+      (tab.activationVersion ?? 0) !== checkedActivationVersion ||
+      (tab.docVersion ?? 0) !== checkedDocVersion ||
+      tab.filePath !== checkedFilePath ||
+      !tab.blankDraft ||
+      tab.blankPlaceholder ||
+      !this.tabs.includes(tab) ||
+      tab.pinned ||
+      this.closingIds.has(tab.id)
+    ) {
+      return false
+    }
+    const view = tab.view!
+    tab.view = null
+    tab.blankPlaceholder = true
+    if (tab.filePath) {
+      this.unindexTabPath(tab)
+      tab.filePath = undefined
+      tab.canonicalKey = undefined
+    }
+    view.setVisible(false)
+    this.shellWindow.contentView.removeChildView(view)
+    destroyView(tab.kind, view)
+    return true
+  }
+
+  private scheduleBlankDraftCollapse(tab: TabRecord): void {
+    if (tab.blankCollapseTimer) clearTimeout(tab.blankCollapseTimer)
+    const delayMs = envNumber('LERCHE_BLANK_COLLAPSE_MS') ?? BLANK_DRAFT_COLLAPSE_MS
+    const timer = setTimeout(() => {
+      tab.blankCollapseTimer = undefined
+      void this.collapseBlankTab(tab.id)
+    }, delayMs)
+    timer.unref?.()
+    tab.blankCollapseTimer = timer
+  }
+
+  /** Immediately collapse any other untouched background blank drafts (prevents O(N) spike on rapid New clicks). */
+  private collapseBackgroundBlankDrafts(exceptId?: string): void {
+    for (const tab of this.tabs) {
+      if (
+        tab.id !== exceptId &&
+        tab.id !== this.activeId &&
+        tab.blankDraft &&
+        !tab.blankPlaceholder &&
+        this.isLive(tab)
+      ) {
+        void this.collapseBlankTab(tab.id)
+      }
+    }
+  }
+
+  /** Rebuild an untouched blank placeholder tab in place when the user switches back to it. */
+  private reviveBlankTab(tab: TabRecord): void {
+    let view: WebContentsView | null = null
+    let revivedPath: string | undefined
+    if (tab.blankDraft?.revive) {
+      const result = tab.blankDraft.revive()
+      if (result) {
+        view = result.view
+        revivedPath = result.filePath
+      }
+    } else {
+      view = createBlankViewFor(tab.kind, tab.blankDraft?.folder)
+    }
+    if (!view) return
+    this.shellWindow.contentView.addChildView(view)
+    view.setVisible(false)
+    this.trackHtmlFullScreen(view)
+    tab.view = view
+    tab.blankPlaceholder = false
+    if (revivedPath) {
+      this.unindexTabPath(tab)
+      tab.filePath = revivedPath
+      tab.canonicalKey = canonicalPath(revivedPath)
+      this.indexTabPath(tab)
+    }
+    tab.lastActiveAt = Date.now()
+    tab.activationVersion = (tab.activationVersion ?? 0) + 1
+  }
+
+  /** a sleeping or blank-placeholder tab asked for by its webContents (agents, CLI, menus) wakes in the background */
   private ensureLive(tab: TabRecord | undefined): TabRecord | undefined {
-    if (tab?.dormant) {
+    if (tab?.blankPlaceholder) {
+      this.reviveBlankTab(tab)
+      this.onChanged()
+    } else if (tab?.dormant) {
       this.reviveTab(tab)
       this.onChanged()
     }
@@ -1127,36 +1338,83 @@ export class TabManager {
     return slept
   }
 
+  private dispatchMemoryPressure(level: MemoryPressureLevel): void {
+    for (const tab of this.tabs) {
+      if (tab.id === this.activeId || !this.isLive(tab) || !tab.view) continue
+      const wc = tab.view.webContents
+      if (level !== 'normal') wc.setBackgroundThrottling(true)
+      wc.send?.(TAB_MEMORY_PRESSURE_CHANNEL, level)
+    }
+  }
+
   /**
-   * Run the sleep policy every minute while `enabled()` holds. The live-tab
-   * cap follows the machine's memory; the budget check sums every process of
-   * the app against a share of physical memory.
+   * Run the dynamic Green / Yellow / Red memory regulator while `enabled()` holds:
+   * - Untouched background blank drafts always collapse to ~1 KB placeholders.
+   * - Green  (< 1.2 GiB WS & >= 30% free RAM): L1 light trim only, all content tabs stay live.
+   * - Yellow (1.2-2.5 GiB WS or < 30% free RAM): L2 non-destructive deep trim & hidden GC, all live.
+   * - Red    (> 2.5 GiB WS or > 30% RAM, or < 15% free RAM while app > 900 MiB): L3 critical trim
+   *   and gradual snapshot-sleep of the single oldest clean saved background tab per sweep.
    */
   startSleepSweeper(enabled: () => boolean): () => void {
+    const explicitPolicy = Boolean(
+      process.env.LERCHE_TAB_SLEEP_MAX_LIVE || process.env.LERCHE_TAB_SLEEP_IDLE_MS,
+    )
     const policy: SleepPolicy = {
       maxLiveTabs:
         envNumber('LERCHE_TAB_SLEEP_MAX_LIVE') ??
         defaultMaxLiveTabs(process.getSystemMemoryInfo().total * 1024),
       idleMs: envNumber('LERCHE_TAB_SLEEP_IDLE_MS') ?? DEFAULT_IDLE_MS,
-      // Retain the active editor and a recent background editor. Explicit
-      // user/test policies keep their configured limit and timing.
-      deepIdleMs: process.env.LERCHE_TAB_SLEEP_MAX_LIVE || process.env.LERCHE_TAB_SLEEP_IDLE_MS
-        ? undefined : 8 * 60_000,
+      deepIdleMs: undefined,
     }
     let running = false
     const timer = setInterval(
       () => {
         if (running || this.shellWindow.isDestroyed() || !enabled()) return
-        // A single active editor has no sleeping candidate. Skip process metrics.
-        if (!this.tabs.some((tab) => this.canSleep(tab))) return
+        const now = Date.now()
+        // 1. Always collapse any lingering untouched background blank drafts.
+        const blankDelay = envNumber('LERCHE_BLANK_COLLAPSE_MS') ?? BLANK_DRAFT_COLLAPSE_MS
+        const staleBlanks = this.tabs.filter(
+          (t) =>
+            t.id !== this.activeId &&
+            t.blankDraft &&
+            !t.blankPlaceholder &&
+            this.isLive(t) &&
+            now - t.lastActiveAt >= blankDelay,
+        )
+        const liveEditors = this.tabs.filter((t) => t.kind !== 'home' && this.isLive(t))
+        if (staleBlanks.length === 0 && liveEditors.length <= 1) return
+
         running = true
-        void this.sleepIdleTabs(policy, Date.now(), appOverMemoryBudget()).catch(() => {
-          // A renderer can disappear during the dirty check. Retry next sweep.
-        }).finally(() => {
-          running = false
-        })
+        void (async () => {
+          for (const b of staleBlanks) await this.collapseBlankTab(b.id)
+          const remainingLive = this.tabs.filter((t) => t.kind !== 'home' && this.isLive(t))
+          if (remainingLive.length <= 1) {
+            this.lastMemoryZone = 'green'
+            return
+          }
+          const zone = classifyMemoryZone(readMemorySnapshot())
+          const level = pressureLevelForZone(zone)
+          if (zone !== 'green' || this.lastMemoryZone !== 'green') {
+            this.dispatchMemoryPressure(level)
+          }
+          this.lastMemoryZone = zone
+
+          if (zone === 'red') {
+            if (this.tabs.some((tab) => this.canSleep(tab, true))) {
+              await this.sleepIdleTabs(policy, Date.now(), true)
+            }
+          } else if (explicitPolicy && this.tabs.some((tab) => this.canSleep(tab, false))) {
+            await this.sleepIdleTabs(policy, Date.now(), false)
+          }
+        })()
+          .catch(() => {
+            // A renderer can disappear during the dirty check. Retry next sweep.
+          })
+          .finally(() => {
+            running = false
+          })
       },
-      envNumber('LERCHE_TAB_SLEEP_SWEEP_MS') ?? SLEEP_SWEEP_INTERVAL_MS,
+      envNumber('LERCHE_TAB_SLEEP_SWEEP_MS') ?? REGULATOR_SWEEP_INTERVAL_MS,
     )
     timer.unref?.()
     return () => clearInterval(timer)
@@ -1175,7 +1433,13 @@ export class TabManager {
     if (id === HOME_ID) return null
     const idx = this.tabs.findIndex((t) => t.id === id)
     const tab = idx >= 0 ? this.tabs[idx] : undefined
-    if (!tab?.view || tab.present || this.closingIds.has(id)) return null
+    if (!tab || tab.present || this.closingIds.has(id)) return null
+    if (tab.blankCollapseTimer) {
+      clearTimeout(tab.blankCollapseTimer)
+      tab.blankCollapseTimer = undefined
+    }
+    if (tab.blankPlaceholder) this.reviveBlankTab(tab)
+    if (!tab.view) return null
     this.tabs.splice(idx, 1)
     this.unindexTabPath(tab)
     if (this.htmlFullScreenId === id) this.htmlFullScreenId = null
@@ -1195,7 +1459,7 @@ export class TabManager {
    *  New Window): every document tab except a chrome-free Present tab. */
   canDetachTab(id: string): boolean {
     const tab = this.tabs.find((t) => t.id === id)
-    return !!tab?.view && !tab.present && !this.closingIds.has(id)
+    return !!(tab?.view || tab?.blankPlaceholder) && !tab.present && !this.closingIds.has(id)
   }
 
   /**
@@ -1344,6 +1608,29 @@ function createViewFor(kind: TabKind, filePath: string | undefined): WebContents
   }
 }
 
+/** Create a fresh untouched blank view when reviving a collapsed blank placeholder. */
+function createBlankViewFor(kind: TabKind, folder?: string): WebContentsView | null {
+  switch (kind) {
+    case 'docs': {
+      const view = createDocsView(undefined)
+      markDocsNewBlank(view.webContents.id)
+      return view
+    }
+    case 'sheets':
+      return createSheetsView({ includeAiHandlers: false, openingWorkbook: false })
+    case 'slides':
+      return createSlidesView(undefined)
+    case 'markdown':
+      return createMarkdownView(undefined)
+    case 'html':
+      return createHtmlView(undefined)
+    case 'whiteboard':
+      return createWhiteboardView(undefined, folder)
+    default:
+      return null
+  }
+}
+
 /** release a view's renderer; docs needs its main-process bookkeeping dropped first */
 function destroyView(kind: TabKind, view: WebContentsView): void {
   if (view.webContents.isDestroyed()) return
@@ -1357,12 +1644,21 @@ function envNumber(name: string): number | undefined {
   return Number.isFinite(value) && value > 0 ? value : undefined
 }
 
-function appOverMemoryBudget(): boolean {
+function readMemorySnapshot(): MemorySnapshot {
   try {
     const usedKB = app.getAppMetrics().reduce((sum, m) => sum + m.memory.workingSetSize, 0)
-    return usedKB > process.getSystemMemoryInfo().total * MEMORY_BUDGET_SHARE
+    const totalKB = process.getSystemMemoryInfo().total
+    return {
+      appWorkingSetBytes: usedKB * 1024,
+      freeSystemBytes: freemem(),
+      totalSystemBytes: totalKB > 0 ? totalKB * 1024 : totalmem(),
+    }
   } catch {
-    return false
+    return {
+      appWorkingSetBytes: 0,
+      freeSystemBytes: freemem(),
+      totalSystemBytes: totalmem(),
+    }
   }
 }
 

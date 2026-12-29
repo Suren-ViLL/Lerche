@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Lerche 使用说明书 · v0.18.0（Windows 离线版）</title>
+  <title>Lerche 使用说明书 · v0.19.0（Windows 离线版）</title>
   <style>
     :root {
       --accent: #096958;
@@ -572,7 +572,7 @@
         <span class="brand-dot" aria-hidden="true"></span>
         <span>Lerche 使用说明书</span>
       </a>
-      <span class="ver-pill">v0.18.0 · Windows 离线版</span>
+      <span class="ver-pill">v0.19.0 · Windows 离线版</span>
       <div class="topbar-spacer"></div>
       <div class="search-box">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -589,7 +589,7 @@
   <div class="shell" id="top">
     <nav class="toc" aria-label="目录导航">
       <div class="toc-title">目录导航</div>
-      <a href="#quick-0180"><span class="toc-num">00</span>0.18.0 核心亮点与须知</a>
+      <a href="#quick-0190"><span class="toc-num">00</span>0.19.0 核心亮点与须知</a>
       <a href="#sec-home"><span class="toc-num">01</span>首页、标签页与文件管理</a>
       <a href="#sec-docs"><span class="toc-num">02</span>Docs 文字处理（Word）</a>
       <a href="#sec-sheets"><span class="toc-num">03</span>Sheets 电子表格（Excel）</a>
@@ -632,25 +632,25 @@
         </div>
       </section>
 
-      <!-- 00: Quick Start 0.18.0 -->
-      <section class="chapter" id="quick-0180">
+      <!-- 00: Quick Start 0.19.0 -->
+      <section class="chapter" id="quick-0190">
         <div class="chap-head">
           <span class="chap-tag">00</span>
-          <h2>v0.18.0 核心亮点与日常须知</h2>
+          <h2>v0.19.0 核心亮点与日常须知</h2>
         </div>
 
         <div class="callout">
-          <strong>0.18.0 重点升级：</strong>① <strong>全新设置 →「集成」可视化接口管理页</strong>，设置面板精简为「通用 / 集成 / 关于」三栏，可在界面一键安装本地 <code>lerche</code> Skill 或启停本地 HTTP MCP 服务（<code>127.0.0.1:3093</code>，默认关闭、按需懒加载、零后台常驻）；② <strong>深度清理死 AI / 云端代码与主进程重型转换器懒加载</strong>，主进程入口 <code>out/main/index.js</code> 瘦身 <strong>19.0%</strong>（<code>9.08 MB → 7.36 MB</code>），实测冷启动首页就绪提速 <strong>13.2%</strong>（<code>1571 ms → 1363 ms</code>），Docs/Markdown 单开内存分别再降 <code>52 MiB / 43 MiB</code>；③ <strong>表格计算引擎 <code>xlsx-sidecar.exe</code> 闲置回收由 60 秒收紧至 20 秒</strong>，个人日常使用更省内存；④ <strong>Whiteboard 低矮窗口（高度 ≤ 600px）</strong>左侧工具栏自动切换紧凑双列网格，14 个工具完整呈现且零内部滚动。
+          <strong>0.19.0 重点升级（多标签动态内存架构彻底重构）：</strong>① <strong>同源渲染进程共享（<code>--process-per-site</code>）</strong>：同一类型文档（例如同时打开 8 个工作簿或 5 份 Word）自动共享 1 个编辑器渲染进程与 V8 字节码基座，多开同格式不再线性叠进程——8× 满载表格峰值内存直降 <strong>45.5%</strong>（<code>2,028 → 1,104 MiB</code>），渲染进程数由 <code>9</code> 降至 <code>2</code>；② <strong>全七板块未编辑空白草稿零开销占位</strong>：连续新建 10 个空白表格或跨七板块同开 14 个空白标签，未编辑后台草稿 <code>2.5 秒</code>自动折叠为 <code>~1 KB</code> 轻量占位、切回即原地瞬间还原，10× 空白表格稳定内存从 <code>2,348 MiB</code> 骤降至 <strong><code>518 MiB</code>（<code>-78.0%</code>，彻底 <code>O(1)</code> 平坦）</strong>，已输入内容的草稿严格受保护绝不折叠；③ <strong>静默三区动态内存调节器（绿/黄/红区）</strong>：取消僵硬定时强杀标签，低负载绿区零打扰，中高负载黄区（<code>&gt; 1.2 GiB</code> 工作集）优先执行无损缓存压缩与隐藏 V8 堆回收（7× 混合格式自动回落 <code>-191 MiB</code> 且 <code>0</code> 标签休眠），仅极端高载红区（<code>&gt; 2.5 GiB</code> 或系统可用内存 <code>&lt; 15%</code>）才逐一温和挂起最久未用的已保存干净标签；④ <strong>表格首包再瘦身 <code>421.5 KB</code></strong>：9 个非首屏弹窗改为按需懒加载，<code>xlsx-sidecar.exe</code> 仅在加载工作簿时启动且关表 20 秒自动回收。
         </div>
 
         <div class="card-grid">
           <div class="mini-card">
             <h4>全七板块统一草稿规则</h4>
-            <p>无论是文字、表格、演示、PDF、Markdown、HTML 还是白板，新建空白文档后若未做编辑直接关闭标签，都不会在 <code>Documents</code> 目录留下空文件，也不会污染“最近打开”与下次启动会话。首次按 <kbd>Ctrl+S</kbd> 时统一弹出另存为。</p>
+            <p>无论是文字、表格、演示、PDF、Markdown、HTML 还是白板，新建空白文档后若未做编辑直接关闭标签，都不会在 <code>Documents</code> 目录留下空文件，也不会污染“最近打开”与下次启动会话。后台未编辑空白草稿会自动折叠省内存，切回即无缝复活；首次按 <kbd>Ctrl+S</kbd> 时统一弹出另存为。</p>
           </div>
           <div class="mini-card">
-            <h4>后台内存与休眠策略</h4>
-            <p>7 个编辑器切后台后均自动启用后台节流并延迟释放可重建缓存；所有表格关闭 <strong>20 秒</strong>后自动回收 <code>xlsx-sidecar.exe</code>。活动标签、固定标签、草稿、未保存文档、播音页面及有交互态的 HTML 页面在常规闲置扫描中不会自动休眠。</p>
+            <h4>静默动态内存调节策略</h4>
+            <p>同格式多标签自动共享渲染进程（全软件最多 7 个模块进程）；后台标签切出 <strong>5 秒</strong>即轻度释放可重建缓存，系统按内存压力绿/黄/红三区自动无损压缩与回收 V8 堆，所有表格关闭 <strong>20 秒</strong>后回收 <code>xlsx-sidecar.exe</code>。活动标签、固定标签、已编辑未保存文档、播音页面及有交互态的 HTML 页面始终受到严格保护。</p>
           </div>
           <div class="mini-card">
             <h4>批量导出安全保护</h4>
@@ -1136,7 +1136,7 @@
       <section class="chapter" id="sec-layout">
         <div class="chap-head">
           <span class="chap-tag">12</span>
-          <h2>本机目录布局与防损坏安全机制（v0.18.0）</h2>
+          <h2>本机目录布局与防损坏安全机制（v0.19.0）</h2>
         </div>
 
         <div class="table-wrap">
@@ -1163,7 +1163,7 @@
               <tr>
                 <td><strong>工作区交付目录</strong></td>
                 <td><code>Office定制\</code></td>
-                <td>顶层保持精简 4 项：源码目录 <code>Lerche</code>、安装包 <code>Lerche Setup 0.18.0.exe</code>、<code>工作日志.md</code>、本说明书 <code>Lerche使用说明书.html</code></td>
+                <td>顶层保持精简 4 项：源码目录 <code>Lerche</code>、安装包 <code>Lerche Setup 0.19.0.exe</code>、<code>工作日志.md</code>、本说明书 <code>Lerche使用说明书.html</code></td>
               </tr>
             </tbody>
           </table>
@@ -1179,7 +1179,7 @@
       </section>
 
       <div class="footer-note">
-        Lerche v0.18.0 使用说明书 · 单文件离线版（零外链依赖，支持深浅色切换、章节筛选与 A4 打印导出）
+        Lerche v0.19.0 使用说明书 · 单文件离线版（零外链依赖，支持深浅色切换、章节筛选与 A4 打印导出）
       </div>
     </main>
   </div>

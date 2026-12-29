@@ -2321,7 +2321,7 @@ export function App() {
   const [showTableModal, setShowTableModal] = useState(false)
   const [showZoomDialog, setShowZoomDialog] = useState(false)
   const [showEquationModal, setShowEquationModal] = useState(false)
-  useEffect(() => onTabHidden(clearLineMetricsCaches, 15_000), [])
+  useEffect(() => onTabHidden(clearLineMetricsCaches, 5_000), [])
   /** the Insert Chart dialog and the type it opens on; null while closed */
   const [chartModal, setChartModal] = useState<{ type?: ChartType; pick: number } | null>(null)
   const [showBookmarkModal, setShowBookmarkModal] = useState(false)
