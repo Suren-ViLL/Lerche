@@ -96,7 +96,7 @@ import type {
   WorkbookConnection as QueryConnection,
   WorkbookQueriesResult,
 } from '../shared/desktop-api'
-import { AiChatPanel, type AiChatMessage } from './ai/AiChatPanel'
+import type { AiChatMessage } from './ai/AiChatPanel'
 import { AiSelectionAsk } from './ai/AiSelectionAsk'
 import type { SelectionAskAnchor } from './ai/selection-ask'
 import {

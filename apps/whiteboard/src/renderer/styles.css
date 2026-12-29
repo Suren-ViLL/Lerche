@@ -666,6 +666,23 @@ kbd {
     height: 28px;
   }
 }
+@media (max-height: 600px) {
+  .tools {
+    display: grid;
+    grid-template-columns: repeat(2, 28px);
+    overflow-y: visible;
+    padding: 4px;
+    gap: 2px;
+  }
+  .tools .icon-button {
+    width: 28px;
+    height: 26px;
+  }
+  .tools .divider {
+    grid-column: 1 / -1;
+    margin: 2px 3px;
+  }
+}
 /* a narrow window keeps the glyphs and drops the words */
 @media (max-width: 900px) {
   .button-text,

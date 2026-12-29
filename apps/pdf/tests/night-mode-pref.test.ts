@@ -7,8 +7,33 @@ import {
   writeNightModePref,
 } from '../src/renderer/night-mode-pref'
 
+function ensureLocalStorage(): void {
+  if (typeof globalThis.localStorage?.clear === 'function') return
+  const store = new Map<string, string>()
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      get length() {
+        return store.size
+      },
+      clear: () => store.clear(),
+      getItem: (k: string) => store.get(k) ?? null,
+      key: (i: number) => [...store.keys()][i] ?? null,
+      removeItem: (k: string) => {
+        store.delete(k)
+      },
+      setItem: (k: string, v: string) => {
+        store.set(k, String(v))
+      },
+    },
+  })
+}
+
 describe('pdf night mode preference', () => {
-  beforeEach(() => localStorage.clear())
+  beforeEach(() => {
+    ensureLocalStorage()
+    localStorage.clear()
+  })
   afterEach(() => document.documentElement.removeAttribute('data-theme'))
 
   it('is on by default in the dark theme and never in the light theme', () => {

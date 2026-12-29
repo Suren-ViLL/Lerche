@@ -1,9 +1,14 @@
 import type { Editor } from '@tiptap/react'
 import { BLANK_BULLET_NUM_ID, BLANK_ORDERED_NUM_ID } from '@lerche/docx-engine'
 import type { McpCommandMessage, McpEditorCommand } from '../shared/ipc'
-import { executeTool, markDocSeen } from './ai/tools'
-import { findNumId, type NumIds } from './ai/protocol'
+import { markDocSeen } from './ai/doc-baseline'
+import type { NumIds } from './ai/protocol'
 import { save, type FileActionContext } from './file-actions'
+
+async function loadMcpTools() {
+  const [tools, proto] = await Promise.all([import('./ai/tools'), import('./ai/protocol')])
+  return { executeTool: tools.executeTool, findNumId: proto.findNumId }
+}
 
 /**
  * MCP bridge (renderer half).
@@ -25,7 +30,10 @@ export interface McpBridgeDeps {
   insertPictureAtSelection?: (editor: Editor, dataUrl: string) => Promise<boolean>
 }
 
-function numIdsFor(ctx: FileActionContext): NumIds {
+function numIdsFor(
+  ctx: FileActionContext,
+  findNumId: (blocks: NonNullable<FileActionContext['doc']>['parsed']['blocks'], kind: 'bullet' | 'ordered') => string | null,
+): NumIds {
   const blocks = ctx.doc?.parsed.blocks ?? []
   const isBlank = ctx.doc?.isBlank === true
   return {
@@ -97,6 +105,8 @@ async function runCommand(
   const ctx = deps.getCtx()
   const editor = ctx.editor
   if (!editor || !ctx.doc) throw new Error('the document is not ready')
+  const { executeTool, findNumId } = await loadMcpTools()
+  const getNumIds = () => numIdsFor(ctx, findNumId)
 
   switch (command) {
     case 'insert_content': {
@@ -121,7 +131,7 @@ async function runCommand(
       const outcome = await executeTool(
         editor,
         { id: 'mcp', name: 'insert_content', input: { ...input } },
-        numIdsFor(ctx),
+        getNumIds(),
       )
       if (outcome.isError) throw new Error(mcpErrorText(outcome.output))
       clearAiChangedFlags(editor)
@@ -134,7 +144,7 @@ async function runCommand(
       const outcome = await executeTool(
         editor,
         { id: 'mcp', name: 'replace_blocks', input: { ...input } },
-        numIdsFor(ctx),
+        getNumIds(),
       )
       if (outcome.isError) throw new Error(mcpErrorText(outcome.output))
       clearAiChangedFlags(editor)
@@ -154,7 +164,7 @@ async function runCommand(
           name: 'apply_ops',
           input: { ops: input.ops, ...(input.dryRun === true ? { dryRun: true } : {}) },
         },
-        numIdsFor(ctx),
+        getNumIds(),
       )
       if (outcome.isError) throw new Error(mcpErrorText(outcome.output))
       if (input.dryRun !== true) clearAiChangedFlags(editor)
@@ -169,7 +179,7 @@ async function runCommand(
       const outcome = await executeTool(
         editor,
         { id: 'mcp', name: 'insert_picture', input: { ...input } },
-        numIdsFor(ctx),
+        getNumIds(),
       )
       if (outcome.isError) throw new Error(mcpErrorText(outcome.output))
       clearAiChangedFlags(editor)
@@ -194,7 +204,7 @@ async function runCommand(
       const outcome = await executeTool(
         editor,
         { id: 'mcp', name: 'get_document_context', input: {} },
-        numIdsFor(ctx),
+        getNumIds(),
       )
       if (outcome.isError) throw new Error(mcpErrorText(outcome.output))
       return { text: outcome.output }
@@ -216,7 +226,7 @@ async function runCommand(
             ...(input.offset === undefined ? {} : { offset: input.offset }),
           },
         },
-        numIdsFor(ctx),
+        getNumIds(),
       )
       if (outcome.isError) throw new Error(mcpErrorText(outcome.output))
       return { text: outcome.output }

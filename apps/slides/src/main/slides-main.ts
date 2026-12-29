@@ -37,7 +37,7 @@ import { loadPrintHtml } from '@lerche/electron-utils/print-window'
 import { printOutcome, printJobOptions } from '@lerche/electron-utils/print-job'
 import { printPdfViaCups, printToPdfOptionsFor } from '@lerche/electron-utils/print-cups'
 import { queryPrinterOptions, DRIVER_OPTION_NAMES } from '@lerche/electron-utils/printer-options'
-import { setGskProxyUrl } from '@lerche/ai-search'
+// Lerche: online AI search proxy removed for pure-local offline mode
 import {
   appMenuLabels,
   appMenuTemplate,
@@ -80,7 +80,7 @@ import {
   type TxnResult,
   mapScriptOps,
 } from '@lerche/pptx-ops'
-import { docxToText } from '@lerche/file-parse'
+// Lerche: docxToText lazy-loaded on Insert Slides from Outline (.docx)
 import { insertOutlineSlides } from './outline-slides'
 import { elementDurableId, matchesElementRef } from '@lerche/pptx-engine/identity'
 import { animSchemeColors, parProgram, presetProgram } from '@lerche/pptx-engine/anim-behaviors'
@@ -102,8 +102,7 @@ import {
   reviewBuiltPage,
   validSlideSize,
 } from '@lerche/pipelines/slides'
-import { convertOdpToPptx } from '../../../../packages/odf2ooxml/src'
-import { convertPptToPptx, LegacyPptError } from '../../../../packages/ppt2pptx/src'
+// Lerche: legacy .ppt and .odp converters lazy-loaded on first legacy import
 import {
   readPackageObject,
   rewritePackageObject,
@@ -506,7 +505,7 @@ import {
   type OpLogEntry,
   type Session,
 } from './session-state'
-import { registerAiIpc, registerSlidesOnlyAiIpc } from './ai-ipc'
+// Lerche: AI IPC removed for pure-local offline mode
 import { engineChartKind, isHorizontalBarKind } from '../shared/chart-kinds'
 import { listPrivateFontFaces, getPrivateFontData, registerEmbeddedFonts } from './fonts'
 import { listMetafileFonts } from './metafile-fonts'
@@ -561,7 +560,7 @@ const gradientFillTo = (
   g: GradientFillSpec['gradient'],
 ): { l: number; t: number; r: number; b: number } | undefined =>
   g.center ? { l: g.center.x, t: g.center.y, r: 1 - g.center.x, b: 1 - g.center.y } : undefined
-export { registerAiIpc } from './ai-ipc'
+export function registerAiIpc(): void {}
 
 /** standalone: path queued before window creation (argv/open-file) */
 let pendingOpenPath: string | null = null
@@ -1113,38 +1112,57 @@ async function preparePresentationForOpen(filePath: string): Promise<string | nu
   try {
     const source = new Uint8Array(await readFile(filePath))
     let out: Uint8Array
-    if (
-      legacyPpt &&
-      source.length >= 4 &&
-      source[0] === 0x50 &&
-      source[1] === 0x4b &&
-      (source[2] === 0x03 || source[2] === 0x05) &&
-      Buffer.from(source.buffer, source.byteOffset, source.byteLength).includes('ppt/presentation.xml')
-    ) {
-      // A modern .pptx (or OOXML .dps) saved under a legacy extension passes through losslessly.
-      out = source
-    } else {
-      out = legacyPpt
-        ? (await convertPptToPptx(source)).bytes
-        : (await convertOdpToPptx(source)).pptx
+    let isEncryptedLegacyPpt = false
+    try {
+      if (
+        legacyPpt &&
+        source.length >= 4 &&
+        source[0] === 0x50 &&
+        source[1] === 0x4b &&
+        (source[2] === 0x03 || source[2] === 0x05) &&
+        Buffer.from(source.buffer, source.byteOffset, source.byteLength).includes('ppt/presentation.xml')
+      ) {
+        // A modern .pptx (or OOXML .dps) saved under a legacy extension passes through losslessly.
+        out = source
+      } else if (legacyPpt) {
+        const { convertPptToPptx, LegacyPptError } = await import('../../../../packages/ppt2pptx/src')
+        try {
+          out = (await convertPptToPptx(source)).bytes
+        } catch (err) {
+          isEncryptedLegacyPpt = err instanceof LegacyPptError && err.code === 'encrypted'
+          throw err
+        }
+      } else {
+        const { convertOdpToPptx } = await import('../../../../packages/odf2ooxml/src')
+        out = (await convertOdpToPptx(source)).pptx
+      }
+      await mkdir(tempDir, { recursive: true })
+      await atomicWriteFile(tempOutPath, Buffer.from(out))
+      tempImportSaveTarget.set(tempOutPath, suggestedSavePath)
+      tempImportSourcePath.set(tempOutPath, filePath)
+    } catch {
+      await rm(tempDir, { recursive: true, force: true }).catch(() => undefined)
+      const errorOptions = {
+        type: 'error' as const,
+        message: tm(isEncryptedLegacyPpt ? 'encryptedPptxTitle' : failedTitleKey),
+        detail: tm(isEncryptedLegacyPpt ? 'encryptedPptxBody' : failedBodyKey),
+      }
+      if (parent) await dialog.showMessageBox(parent, errorOptions)
+      else await dialog.showMessageBox(errorOptions)
+      return null
     }
-    await mkdir(tempDir, { recursive: true })
-    await atomicWriteFile(tempOutPath, Buffer.from(out))
-    tempImportSaveTarget.set(tempOutPath, suggestedSavePath)
-    tempImportSourcePath.set(tempOutPath, filePath)
+    return tempOutPath
   } catch (error) {
     await rm(tempDir, { recursive: true, force: true }).catch(() => undefined)
-    const encrypted = error instanceof LegacyPptError && error.code === 'encrypted'
     const errorOptions = {
       type: 'error' as const,
-      message: tm(encrypted ? 'encryptedPptxTitle' : failedTitleKey),
-      detail: tm(encrypted ? 'encryptedPptxBody' : failedBodyKey),
+      message: tm(failedTitleKey),
+      detail: tm(failedBodyKey),
     }
     if (parent) await dialog.showMessageBox(parent, errorOptions)
     else await dialog.showMessageBox(errorOptions)
     return null
   }
-  return tempOutPath
 }
 
 /**
@@ -1407,7 +1425,9 @@ async function readLinkedDeck(path: string, fitWidthPx: number): Promise<ShowDec
   }
   const raw = new Uint8Array(await readFile(path))
   const legacy = ext === 'ppt' && cfbKind(Buffer.from(raw)) === 'legacy'
-  const bytes = legacy ? (await convertPptToPptx(raw)).bytes : raw
+  const bytes = legacy
+    ? (await (await import('../../../../packages/ppt2pptx/src')).convertPptToPptx(raw)).bytes
+    : raw
   await shapedMetricsReady()
   const opened = await openPptx(bytes)
   adoptEmbeddedFonts(opened)
@@ -3487,7 +3507,7 @@ export function registerSlidesIpc(): void {
         const raw = await readFile(path)
         const text =
           ext === 'docx'
-            ? await docxToText(new Uint8Array(raw))
+            ? await (await import('@lerche/file-parse')).docxToText(new Uint8Array(raw))
             : raw.toString(ext === 'rtf' ? 'latin1' : 'utf8')
         outline = parseOutline(text, outlineKindFor(ext))
       } catch {
@@ -7965,8 +7985,6 @@ export function registerSlidesIpc(): void {
   // ── Presenter-view multi-screen show (registered inside registerSlidesIpc: shell
   // aggregate mode only calls this function) ──
   registerPresenterIpc()
-
-  registerSlidesOnlyAiIpc()
 }
 
 // ── project-store IPC (standalone mode) ───────────────────────────────────
@@ -8403,9 +8421,6 @@ export function installSlidesMenu(): void {
  */
 async function applyMainProcessProxy(): Promise<void> {
   const setDispatcher = async (proxyUrl: string) => {
-    // spawned gsk CLI children do their own fetch and never see the
-    // dispatcher below — forward the proxy to them via env
-    setGskProxyUrl(proxyUrl)
     try {
       const { setGlobalDispatcher } = await import('undici')
       // loopback stays direct: a Custom provider on 127.0.0.1 must not ride

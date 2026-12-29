@@ -19,7 +19,7 @@ import {
 } from '@lerche/electron-utils'
 import { normalizeLang, type Lang } from '@lerche/i18n'
 import { z } from 'zod'
-import { VsdxError, readVsdx, writeVsdx } from '@lerche/vsdx-reader'
+// Lerche: Visio reader/writer lazy-loaded on first .vsdx import/export
 import {
   WHITEBOARD_CHANNELS as ipc,
   type CopiedObjects,
@@ -41,12 +41,12 @@ import { externalOpsResult, type ExternalOpsResult } from '../shared/external-op
 import { PICTURE_ASPECTS } from '../shared/picture'
 import { MAX_VISIO_BYTES, VISIO_RE, type VisioNote } from '../shared/visio'
 import { parseBoardPicture, type BoardPicture } from './board-picture'
-import { boardToVisio } from './board-to-visio'
+// Lerche: board-to-visio / visio-to-board lazy-loaded with @lerche/vsdx-reader
 import { generatedPictureDataUrl } from './generated-picture'
 import { tMain, type MainStringKey } from './i18n/strings-main'
 import { boardPdf } from './pdf-export'
 import { draftPathIn, fileNameOf, readRecovery, recoveryPathFor } from './recovery'
-import { visioToBoard } from './visio-to-board'
+
 
 interface Runtime {
   preloadPath: string
@@ -281,6 +281,10 @@ export function discardWhiteboardRecovery(wc: WebContents): Promise<void> {
 
 async function importVisio(session: Session, path: string): Promise<void> {
   const { bytes } = await readWhole(path, MAX_VISIO_BYTES, 'errVisioTooLarge')
+  const [{ VsdxError, readVsdx }, { visioToBoard }] = await Promise.all([
+    import('@lerche/vsdx-reader'),
+    import('./visio-to-board'),
+  ])
   const drawing = await readVsdx(bytes).catch((error: unknown) => {
     if (!(error instanceof VsdxError)) throw error
     throw new Error(tm(error.code === 'legacy-binary' ? 'errVisioLegacy' : 'errVisioInvalid'))
@@ -457,6 +461,10 @@ export function registerWhiteboardIpc(): void {
     const shapes = ids ? board.shapes.filter((shape) => ids.has(shape.id)) : board.shapes
     // named after the board's file, as every other export is; the name the board carries
     // only until it has one
+    const [{ writeVsdx }, { boardToVisio }] = await Promise.all([
+      import('@lerche/vsdx-reader'),
+      import('./board-to-visio'),
+    ])
     return writeVsdx(boardToVisio({ ...board, shapes }).pages, {
       title: path ? basename(path, extname(path)) : board.title,
     })

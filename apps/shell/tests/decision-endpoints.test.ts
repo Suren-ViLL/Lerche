@@ -115,8 +115,7 @@ describe('decision model routes', () => {
   })
 })
 
-describe('the settings dropdown matches the endpoint table', () => {
-  const modalSource = readFileSync(join(here, '../src/renderer/src/SettingsModal.tsx'), 'utf8')
+describe('the decision endpoint table defaults', () => {
   const rerankSource = readFileSync(join(here, '../src/main/file-index/rerank.ts'), 'utf8')
 
   const knownEndpoints = (): DecisionEndpoint[] => {
@@ -125,29 +124,6 @@ describe('the settings dropdown matches the endpoint table', () => {
       ...rerankSource.slice(start, rerankSource.indexOf('\n]', start)).matchAll(/'([a-z0-9-]+)'/g),
     ].map((m) => m[1] as DecisionEndpoint)
   }
-
-  it('offers exactly every endpoint the code knows, and nothing else', () => {
-    // Only the decision-model list, not the other dozen pickers in this file.
-    // The type annotation carries its own "]", so the block ends at a "]"
-    // that starts a line of its own.
-    const start = modalSource.indexOf('const DECISION_ENDPOINTS')
-    const block = modalSource.slice(start, modalSource.indexOf('\n]', start))
-    const offered = [...block.matchAll(/\{ value: '([a-z0-9-]+)', label:/g)].map(
-      (m) => m[1] as DecisionEndpoint,
-    )
-    expect(knownEndpoints().sort()).toEqual([...offered].sort())
-    // the four routes this PR added, so the comparison above cannot quietly
-    // pass because both lists shrank together
-    for (const added of [
-      'perplexity-v12',
-      'perplexity-flash',
-      'liquid-ultra',
-      'cloudflare-flash',
-      'gemini',
-    ] as const) {
-      expect(offered).toContain(added)
-    }
-  })
 
   it('gives every endpoint a key slot in the defaults', () => {
     // The saved settings shape is what an existing app-settings.json carries

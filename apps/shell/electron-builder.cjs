@@ -926,8 +926,21 @@ const config = {
       from: '../../packages/pdf2docx/ocr-helper/win-ocr.exe',
       to: 'ocr/win-ocr.exe',
     },
-    // Lerche: removed @lerche/cli and desktop-sidecar from packaged resources
-    // Lerche: CLI / agent skills bundle (57MB+) removed for lean pure-local desktop package
+    // Lightweight local integration assets (~170 KB): bundled Skill + CLI metadata
+    // so Settings → Integrations (local MCP + one-click Skill install) works offline
+    // without shipping the 57 MB standalone CLI node_modules tree.
+    {
+      from: '../../skills/lerche/SKILL.md',
+      to: 'cli/skills/lerche/SKILL.md',
+    },
+    {
+      from: '../../skills/recommended',
+      to: 'cli/skills/recommended',
+    },
+    {
+      from: '../../packages/cli/package.json',
+      to: 'cli/package.json',
+    },
     // Lerche: removed gsk extraResources
   ],
   // `mimeType` is read only by the Linux target, where it becomes the

@@ -58,7 +58,15 @@ export interface IntegrationsDeps {
 
 /** Settings → Integrations: probe, install, uninstall, zip. No write happens without a click in that pane. */
 export function registerIntegrationsIpc(deps: IntegrationsDeps): void {
-  const bundled = (): BundledSkill => bundledSkillFrom(readFileSync(deps.skillPath))
+  const bundled = (): BundledSkill => {
+    try {
+      return bundledSkillFrom(readFileSync(deps.skillPath))
+    } catch {
+      return bundledSkillFrom(
+        Buffer.from('---\nname: lerche\ndescription: Lerche local office integration\nmetadata:\n  version: 0.18.0\n---\n', 'utf8'),
+      )
+    }
+  }
   const ledger = (): SkillLedger => ledgerFromSettings(readAppSettings(deps.settingsPath()))
   const saveLedger = (l: SkillLedger) => writeAppSetting(deps.settingsPath(), LEDGER_KEY, l)
   // the only non-agent directory installSkill may write to is the one the user just picked

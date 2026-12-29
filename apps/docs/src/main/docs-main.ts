@@ -104,62 +104,9 @@ import type {
   WebContents,
 } from 'electron'
 import { parseFileToText } from '@lerche/file-parse'
-import {
-  convertLegacyDocToDocx,
-  convertRtfToDocx,
-  convertWordMlToHtml,
-  sniffDocContent,
-  unpackMhtml,
-} from '../../../../packages/doc2docx/src'
-import { convertHtmlToDocx } from '../../../../packages/html2docx/src'
-import { ElectronBrowserDriver } from '../../../../packages/html2docx/src/drivers/electron'
-import { convertOdtToDocx } from '../../../../packages/odf2ooxml/src'
-import { convertHwpToDocx } from '../../../../packages/hwp2docx/src'
-import {
-  AiCreditsError,
-  AiTimeoutError,
-  isAiNetworkError,
-  isAiOverloadedError,
-  isAiRegionBlockedError,
-  chatForProvider,
-  defaultAiSettings,
-  activeProvider,
-  testMediaProvider,
-  type AiMediaProviderConfig,
-  type AiMediaProviderId,
-  type AiSearchProviderId,
-  resolveAiSettings,
-  maxOutputTokensOf,
-  sanitizeAiSettings,
-  sanitizeCliPath,
-  setAiUserAgent,
-  setRescueFetch,
-  resolveProfileCredential,
-  streamForProvider,
-  type AiChatRequest,
-  type AiSettings,
-  type AiStreamChunk,
-  type AiStreamRequest,
-  type LercheAccountStatus,
-  type LegacyAiSettings,
-} from '@lerche/ai-provider'
-import { listCodexModels, shutdownCodexAppServers } from '@lerche/ai-provider/codex-app-server'
-import { startAiTrace } from '@lerche/ai-provider/trace'
-import { listCustomModelsForIpc } from '@lerche/ai-provider/custom-models'
-import {
-  ensureLercheLogin,
-  noteGskCallFailure,
-  setLercheLoginOpener,
-  gskApiKey,
-  generateImageTool,
-  testSearchProvider,
-  gskLoginInfo,
-  hasGskAuth,
-  webSearchTool,
-  imageSearchTool,
-  analyzeMediaTool,
-  documentMediaRoots,
-} from '@lerche/ai-search'
+// Lerche: legacy/external format converters lazy-loaded on first import
+import type { ElectronBrowserDriver } from '../../../../packages/html2docx/src/drivers/electron'
+// Lerche: AI provider & web-search SDK imports removed for pure-local offline startup
 import type {
   AiDocContent,
   DocFileInfo,
@@ -7593,7 +7540,11 @@ function rememberOpenDoc(wcId: number, filePath: string): void {
 }
 
 function docsMediaRoots(wcId: number): string[] {
-  return documentMediaRoots(openDocByWc.get(wcId), join(app.getPath('temp'), 'lerche-pasted'))
+  const roots: string[] = []
+  const docPath = openDocByWc.get(wcId)
+  if (docPath) roots.push(dirname(docPath))
+  roots.push(join(app.getPath('temp'), 'lerche-pasted'))
+  return roots
 }
 
 function allowDocWrite(wcId: number, filePath: string): void {
@@ -8014,8 +7965,8 @@ async function prepareDocumentForOpen(
     const result = word97
       ? { docx: await convertWord97Import(source) }
       : isHwp
-        ? await convertHwpToDocx(source)
-        : await convertOdtToDocx(source)
+        ? await (await import('../../../../packages/hwp2docx/src')).convertHwpToDocx(source)
+        : await (await import('../../../../packages/odf2ooxml/src')).convertOdtToDocx(source)
     await mkdir(tempDir, { recursive: true })
     await atomicWriteFile(tempOutPath, Buffer.from(result.docx))
     tempImportSaveTarget.set(tempOutPath, suggestedSavePath)
@@ -8047,6 +7998,13 @@ class DocContentError extends Error {
 
 /** A .doc/.dot/.rtf/.wps is read by what it holds, as Word does: HTML, MHTML, Word 2003 XML, RTF or even a renamed .docx ZIP. */
 async function convertWord97Import(source: Uint8Array): Promise<Uint8Array> {
+  const {
+    convertLegacyDocToDocx,
+    convertRtfToDocx,
+    convertWordMlToHtml,
+    sniffDocContent,
+    unpackMhtml,
+  } = await import('../../../../packages/doc2docx/src')
   const kind = sniffDocContent(source)
   // A modern .docx (or OOXML .wps) saved with a .doc/.wps extension passes through losslessly.
   if (kind === 'zip') {
@@ -8382,7 +8340,7 @@ function broadcastAiSettingsChanged(): void {
  */
 export function registerAiIpc(): void {
   // Offline compatibility for editor startup. No credentials, login, or inference handlers.
-  ipcMain.handle('ai:get-settings', () => ({ ...defaultAiSettings(), gskToolsEnabled: false }))
+  ipcMain.handle('ai:get-settings', () => ({ provider: 'lerche', providers: {}, gskToolsEnabled: false }))
   ipcMain.handle('ai:gsk-status', () => ({ loggedIn: false }))
   ipcMain.handle('ai:gsk-login', () => false)
 }
@@ -8610,7 +8568,11 @@ async function htmlToDocxBytes(
     // The markup comes out of a file somebody was sent, so the page is laid
     // out but not run. The watchdog stays for a page that never settles: the
     // finally below would otherwise never run and leak the window and workDir.
-    driver = await ElectronBrowserDriver.create(ALT_CHUNK_VIEWPORT, { inert: true })
+    const [{ convertHtmlToDocx }, { ElectronBrowserDriver: Driver }] = await Promise.all([
+      import('../../../../packages/html2docx/src'),
+      import('../../../../packages/html2docx/src/drivers/electron'),
+    ])
+    driver = await Driver.create(ALT_CHUNK_VIEWPORT, { inert: true })
     const conversion = convertHtmlToDocx(
       { url: pathToFileURL(htmlPath).href },
       driver,
@@ -8650,9 +8612,6 @@ const reissuedDoc = (
 export function registerDocsIpc(): void {
   registerZoteroIpc()
   void app.whenReady().then(registerLazyMediaProtocol)
-  // Node fetch (undici) direct connections get reset under VPN/tun setups; retry over Chromium's stack
-  setRescueFetch((url, init) => net.fetch(url, init))
-  setAiUserAgent(`Lerche/${app.getVersion()}`)
 
   // shared with the other editor modules — last (identical) registration wins
   ipcMain.removeHandler('app:get-language')

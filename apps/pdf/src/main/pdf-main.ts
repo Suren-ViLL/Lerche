@@ -29,7 +29,7 @@ import {
   rendererUrl,
 } from '@lerche/electron-utils'
 import { createI18n, getUiLang } from '@lerche/i18n'
-import { generateImageTool, documentMediaRoots } from '@lerche/ai-search'
+// Lerche: AI image generation removed for offline pure-local mode
 import { PDF_CHANNELS, PDF_READ_CHUNK_BYTES } from '../shared/ipc'
 import { printJobOptions, printOutcome } from '@lerche/electron-utils/print-job'
 import {
@@ -2537,24 +2537,10 @@ function registerPdfIpc(): void {
     },
   )
 
-  // pdf-owned (unlike ai:image-search / ai:fetch-image, which the shell registers app-wide):
-  // slides' ai:generate-image is only registered once a slides view exists, so pdf needs its own
-  ipcMain.handle(PDF_CHANNELS.generateImage, (e, op: { prompt?: unknown; aspectRatio?: unknown }) =>
-    generateImageTool(
-      join(app.getPath('userData'), 'ai-settings.json'),
-      {
-        prompt: String(op?.prompt ?? ''),
-        aspectRatio: op?.aspectRatio ? String(op.aspectRatio) : undefined,
-      },
-      {
-        // pdf keeps its media (exported/edited images) beside the open file
-        mediaRoots: documentMediaRoots(
-          openPathByWc.get(e.sender.id),
-          join(app.getPath('temp'), 'lerche-pasted'),
-        ),
-      },
-    ),
-  )
+  ipcMain.handle(PDF_CHANNELS.generateImage, () => ({
+    ok: false,
+    error: 'AI image generation is disabled in offline mode.',
+  }))
 
   // ── Certificate (digital) signatures ──
 

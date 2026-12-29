@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Lerche 使用说明书 · v0.17.2（Windows 离线版）</title>
+  <title>Lerche 使用说明书 · v0.18.0（Windows 离线版）</title>
   <style>
     :root {
       --accent: #096958;
@@ -572,7 +572,7 @@
         <span class="brand-dot" aria-hidden="true"></span>
         <span>Lerche 使用说明书</span>
       </a>
-      <span class="ver-pill">v0.17.2 · Windows 离线版</span>
+      <span class="ver-pill">v0.18.0 · Windows 离线版</span>
       <div class="topbar-spacer"></div>
       <div class="search-box">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -589,7 +589,7 @@
   <div class="shell" id="top">
     <nav class="toc" aria-label="目录导航">
       <div class="toc-title">目录导航</div>
-      <a href="#quick-0172"><span class="toc-num">00</span>0.17.2 核心亮点与须知</a>
+      <a href="#quick-0180"><span class="toc-num">00</span>0.18.0 核心亮点与须知</a>
       <a href="#sec-home"><span class="toc-num">01</span>首页、标签页与文件管理</a>
       <a href="#sec-docs"><span class="toc-num">02</span>Docs 文字处理（Word）</a>
       <a href="#sec-sheets"><span class="toc-num">03</span>Sheets 电子表格（Excel）</a>
@@ -600,7 +600,8 @@
       <a href="#sec-board"><span class="toc-num">08</span>Whiteboard 白板与 Visio</a>
       <a href="#sec-formats"><span class="toc-num">09</span>格式兼容与离线互转全图</a>
       <a href="#sec-keys"><span class="toc-num">10</span>Windows 快捷键速查表</a>
-      <a href="#sec-layout"><span class="toc-num">11</span>本机目录布局与安全机制</a>
+      <a href="#sec-integrations"><span class="toc-num">11</span>设置「集成」接口管理（MCP / Skill）</a>
+      <a href="#sec-layout"><span class="toc-num">12</span>本机目录布局与安全机制</a>
     </nav>
 
     <main class="doc">
@@ -631,15 +632,15 @@
         </div>
       </section>
 
-      <!-- 00: Quick Start 0.17.2 -->
-      <section class="chapter" id="quick-0172">
+      <!-- 00: Quick Start 0.18.0 -->
+      <section class="chapter" id="quick-0180">
         <div class="chap-head">
           <span class="chap-tag">00</span>
-          <h2>v0.17.2 核心亮点与日常须知</h2>
+          <h2>v0.18.0 核心亮点与日常须知</h2>
         </div>
 
         <div class="callout">
-          <strong>0.17.2 重点升级：</strong>① <strong>新建 PDF 彻底改为未保存草稿机制</strong>，不再提前在 <code>Documents</code> 落地空白文件或写入最近打开/会话恢复列表，并发多次新建互不冲突；② <strong>修复 Sheets 关闭工作簿后临时快照未回收</strong>以及临时目录失败时不再回落污染正式文档目录；③ <strong>Excel 日期及复合日期公式</strong>（如 <code>=DATE(2026,1,31)+1</code>、<code>=TODAY()-7</code>、<code>=A1+30</code>）实时显示并持久保存日期格式，而 <code>日期-日期</code>（如 <code>=DATE(2026,2,1)-DATE(2026,1,31)</code>）严格保持纯整数天数；④ <strong>首页四角色拆分为 4 层独立透明 WebP</strong>，支持单角色悬停小跳与点击软弹星芒，卡片区固定 8×1 / 4×2 / 2×4 均衡排布，窄窗时钟自动切分钟级低功耗刷新。
+          <strong>0.18.0 重点升级：</strong>① <strong>全新设置 →「集成」可视化接口管理页</strong>，设置面板精简为「通用 / 集成 / 关于」三栏，可在界面一键安装本地 <code>lerche</code> Skill 或启停本地 HTTP MCP 服务（<code>127.0.0.1:3093</code>，默认关闭、按需懒加载、零后台常驻）；② <strong>深度清理死 AI / 云端代码与主进程重型转换器懒加载</strong>，主进程入口 <code>out/main/index.js</code> 瘦身 <strong>19.0%</strong>（<code>9.08 MB → 7.36 MB</code>），实测冷启动首页就绪提速 <strong>13.2%</strong>（<code>1571 ms → 1363 ms</code>），Docs/Markdown 单开内存分别再降 <code>52 MiB / 43 MiB</code>；③ <strong>表格计算引擎 <code>xlsx-sidecar.exe</code> 闲置回收由 60 秒收紧至 20 秒</strong>，个人日常使用更省内存；④ <strong>Whiteboard 低矮窗口（高度 ≤ 600px）</strong>左侧工具栏自动切换紧凑双列网格，14 个工具完整呈现且零内部滚动。
         </div>
 
         <div class="card-grid">
@@ -649,7 +650,7 @@
           </div>
           <div class="mini-card">
             <h4>后台内存与休眠策略</h4>
-            <p>7 个编辑器切后台后均自动启用后台节流并延迟释放可重建缓存；所有表格关闭 60 秒后自动回收 <code>xlsx-sidecar.exe</code>。活动标签、固定标签、草稿、未保存文档、播音页面及有交互态的 HTML 页面在常规闲置扫描中不会自动休眠。</p>
+            <p>7 个编辑器切后台后均自动启用后台节流并延迟释放可重建缓存；所有表格关闭 <strong>20 秒</strong>后自动回收 <code>xlsx-sidecar.exe</code>。活动标签、固定标签、草稿、未保存文档、播音页面及有交互态的 HTML 页面在常规闲置扫描中不会自动休眠。</p>
           </div>
           <div class="mini-card">
             <h4>批量导出安全保护</h4>
@@ -922,7 +923,7 @@
 
         <ul>
           <li>原生保存 <code>.board</code> / <code>.whiteboard</code>，并兼容直接导入现代 Visio 流程图 <strong><code>.vsdx</code> / <code>.vsdm</code></strong>。</li>
-          <li>无限缩放画布，底部工具栏提供矩形、菱形、圆形、自动吸附连线、泳道、便签、自由画笔与本地插图；窄窗下工具栏自动适配防溢出。</li>
+          <li>无限缩放画布，左侧浮动工具栏提供选择、抓手、便签、文本、矩形、圆形、连线、自由画笔、橡皮擦、区域框、批注、框架、泳道与本地插图；窗口高度 <code>≤ 600px</code> 时自动切换为紧凑双列网格，全部 14 项工具一屏展示且零内部滚动。</li>
           <li>完成后可一键导出为高清 <strong>PDF / PNG 图片</strong>直接插入 Docs 或 Slides。</li>
         </ul>
       </section>
@@ -1106,11 +1107,36 @@
         </div>
       </section>
 
-      <!-- 11: Directory Layout & Safety -->
-      <section class="chapter" id="sec-layout">
+      <!-- 11: Settings Integrations -->
+      <section class="chapter" id="sec-integrations">
         <div class="chap-head">
           <span class="chap-tag">11</span>
-          <h2>本机目录布局与防损坏安全机制（v0.17.2）</h2>
+          <h2>设置 →「集成」可视化接口管理（v0.18.0 新增）</h2>
+        </div>
+
+        <p>点击左下角「设置」或按 <kbd>Ctrl+,</kbd> 打开设置窗口。v0.18.0 已彻底移除所有云端账号与内置 AI 模型配置页，精简为 <strong>通用 / 集成 / 关于</strong> 三栏，并在「集成」页提供面向本机 AI 助手的离线可视化接口管理：</p>
+
+        <div class="card-grid">
+          <div class="mini-card">
+            <h4>1. CLI · 命令行 + Skill 一键安装</h4>
+            <p>程序内置离线 <code>skills/lerche/SKILL.md</code> 与推荐技能清单（位于 <code>D:\Lerche\resources\cli\</code>）。打开设置 →「集成」会自动扫描本机已存在的助手目录（如 <code>.agents</code>、Claude Code、Codex、Cursor 等），点击「安装」即可让外部终端助手直接调用本机文档能力。</p>
+          </div>
+          <div class="mini-card">
+            <h4>2. 本地 HTTP MCP 服务器（默认关闭）</h4>
+            <p>在「集成」页下半区可随时启停本地 MCP 服务（默认监听 <code>http://127.0.0.1:3093/mcp</code>），支持自定义端口、实时运行状态查看、客户端 JSON 配置一键复制与调用日志追踪。关闭开关即刻释放端口，程序退出不留任何后台常驻进程。</p>
+          </div>
+        </div>
+
+        <div class="callout">
+          <strong>隐私与零空载保证：</strong>① MCP 服务默认处于<strong>关闭状态</strong>，且主进程采用按需懒加载，不开启时既不监听端口也不加载 MCP 运行时模块；② 仅当用户在「集成」页主动开启后，下次启动才会于首页首屏绘制完成 600 ms 后静默恢复监听；③ 所有文档读写、表格公式、格式转换均 100% 在本机环回地址完成，不会向任何外部服务器上传文档内容。
+        </div>
+      </section>
+
+      <!-- 12: Directory Layout & Safety -->
+      <section class="chapter" id="sec-layout">
+        <div class="chap-head">
+          <span class="chap-tag">12</span>
+          <h2>本机目录布局与防损坏安全机制（v0.18.0）</h2>
         </div>
 
         <div class="table-wrap">
@@ -1122,7 +1148,7 @@
               <tr>
                 <td><strong>主程序目录（D 盘）</strong></td>
                 <td><code>D:\Lerche\</code></td>
-                <td>程序本体 <code>Lerche.exe</code>（32 个运行文件，单 <code>app.asar</code> 封装）</td>
+                <td>程序本体 <code>Lerche.exe</code>（核心运行文件 + <code>resources\cli\</code> 离线 Skill 资源，合计 98 个文件，单 <code>app.asar</code> 封装）</td>
               </tr>
               <tr>
                 <td>↳ 运行配置与缓存</td>
@@ -1137,7 +1163,7 @@
               <tr>
                 <td><strong>工作区交付目录</strong></td>
                 <td><code>Office定制\</code></td>
-                <td>顶层保持精简 4 项：源码目录 <code>Lerche</code>、安装包 <code>Lerche Setup 0.17.2.exe</code>、<code>工作日志.md</code>、本说明书 <code>Lerche使用说明书.html</code></td>
+                <td>顶层保持精简 4 项：源码目录 <code>Lerche</code>、安装包 <code>Lerche Setup 0.18.0.exe</code>、<code>工作日志.md</code>、本说明书 <code>Lerche使用说明书.html</code></td>
               </tr>
             </tbody>
           </table>
@@ -1153,7 +1179,7 @@
       </section>
 
       <div class="footer-note">
-        Lerche v0.17.2 使用说明书 · 单文件离线版（零外链依赖，支持深浅色切换、章节筛选与 A4 打印导出）
+        Lerche v0.18.0 使用说明书 · 单文件离线版（零外链依赖，支持深浅色切换、章节筛选与 A4 打印导出）
       </div>
     </main>
   </div>

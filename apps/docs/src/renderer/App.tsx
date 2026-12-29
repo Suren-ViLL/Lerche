@@ -4,7 +4,7 @@ import { scriptFontHtml } from './editor/script-fonts'
 import { storyEscLeavesView } from './editor/story-view'
 import { loadStoryFace, saveStoryFace, storyFaceRule } from './story-font'
 import { StoryFontPicker } from './components/StoryFontPicker'
-import { carryDocSeen } from './ai/tools'
+import { carryDocSeen } from './ai/doc-baseline'
 import {
   DOC_CSS_COMMITTED_EVENT,
   WRAP_WIDTHS_COMMITTED_EVENT,

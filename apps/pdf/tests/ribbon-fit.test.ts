@@ -23,7 +23,7 @@ describe('pdf ribbon fit', () => {
 
   it('shrinks signing first and the text markup last on Annotate', () => {
     const rows = FIT_ORDERS.annotate!.filter(([, step]) => step === 'rows').map(([id]) => id)
-    expect(rows).toEqual(['protect', 'redact', 'line', 'draw', 'ai', 'markup'])
+    expect(rows).toEqual(['protect', 'redact', 'line', 'draw', 'markup'])
   })
 
   it('keeps Clear and Apply in the open while redactions wait', () => {

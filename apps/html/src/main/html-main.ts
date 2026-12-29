@@ -2,7 +2,7 @@ import { embeddedData } from '../shared/embedded-data'
 import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { mkdtemp, open, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { decodeHtmlBuffer } from '@lerche/xlsx-gateway/gateway/html-import-xlsx'
-import { unpackMhtml } from '../../../../packages/doc2docx/src'
+// Lerche: lazy-loaded on .mht/.mhtml open instead of cold-start bundle
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -41,15 +41,15 @@ import {
   sharedPathGrants,
 } from '@lerche/electron-utils'
 import { createI18n, getUiLang } from '@lerche/i18n'
-import { generateImageTool, documentMediaRoots } from '@lerche/ai-search'
+// Lerche: AI image generation & web search removed for offline pure-local mode
 import { parseFileToText } from '@lerche/file-parse'
-import { convertHtmlToDocx } from '../../../../packages/html2docx/src'
+// Lerche: html2docx + ElectronBrowserDriver lazy-loaded on Export as Word
 import { atomicWriteFile } from './atomic-write'
 import {
   createDocumentDiskWatcher,
   type DocumentDiskWatcher,
 } from '@lerche/electron-utils/disk-watch'
-import { ElectronBrowserDriver } from '../../../../packages/html2docx/src/drivers/electron'
+import type { ElectronBrowserDriver } from '../../../../packages/html2docx/src/drivers/electron'
 import {
   copyImageIntoOwnedAssets,
   discardPendingOwnedAssets,
@@ -72,7 +72,7 @@ import {
 } from './asset-mime'
 import { buildPreviewDocument } from './preview-document'
 import { inlineImagesForSingleFile, singleFileExportBaseName } from './single-file-html'
-import { registerHtmlAiSearchIpc } from './ai-search-ipc'
+// Lerche: standalone HTML AI search IPC removed for offline mode
 import {
   assetBaseHref,
   previewUrlFor,
@@ -1564,6 +1564,7 @@ function registerHtmlIpc(): void {
     const raw = await readFile(path)
     const bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
     if (MHTML_RE.test(path)) {
+      const { unpackMhtml } = await import('../../../../packages/doc2docx/src')
       const unpacked = unpackMhtml(bytes)
       if (unpacked) return unpacked
     }
@@ -1794,25 +1795,10 @@ function registerHtmlIpc(): void {
     },
   )
 
-  // html-owned (like docs:ai-generate-image): the shared ai:* handlers are
-  // shell-registered, but image generation is gated per app
-  ipcMain.handle(
-    HTML_CHANNELS.aiGenerateImage,
-    (e, op: { prompt?: unknown; aspectRatio?: unknown }) =>
-      generateImageTool(
-        join(app.getPath('userData'), 'ai-settings.json'),
-        {
-          prompt: String(op?.prompt ?? ''),
-          aspectRatio: op?.aspectRatio ? String(op.aspectRatio) : undefined,
-        },
-        {
-          mediaRoots: documentMediaRoots(
-            htmlFilePath(e.sender.id),
-            join(app.getPath('temp'), 'lerche-pasted'),
-          ),
-        },
-      ),
-  )
+  ipcMain.handle(HTML_CHANNELS.aiGenerateImage, () => ({
+    ok: false,
+    error: 'AI image generation is disabled in offline mode.',
+  }))
 
   const MIME_BY_EXT: Record<string, ImageData['mime']> = {
     '.png': 'image/png',
@@ -1892,7 +1878,11 @@ function registerHtmlIpc(): void {
         const base = docPath ? assetBaseHref(dirname(docPath)) : null
         const htmlPath = join(workDir, 'export.html')
         await writeFile(htmlPath, utf8Page(buildPreviewDocument(request.html, base)), 'utf8')
-        driver = await ElectronBrowserDriver.create(HTML2DOCX_VIEWPORT)
+        const [{ convertHtmlToDocx }, { ElectronBrowserDriver: Driver }] = await Promise.all([
+          import('../../../../packages/html2docx/src'),
+          import('../../../../packages/html2docx/src/drivers/electron'),
+        ])
+        driver = await Driver.create(HTML2DOCX_VIEWPORT)
         // AI-generated markup with a script that never yields keeps
         // executeJavaScript pending forever, which would strand the hidden
         // window and this handler; race a watchdog and destroy the window on
@@ -2227,8 +2217,6 @@ export function startHtmlStandalone(): void {
   void app.whenReady().then(() => {
     installRendererProtocol({ html: join(__dirname, '../renderer') })
     registerHtmlIpc()
-    // shell mode leaves the shared ai:* search channels to docs-main registerAiIpc
-    registerHtmlAiSearchIpc()
     const win = new BrowserWindow({
       width: 1200,
       height: 850,

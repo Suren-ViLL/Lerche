@@ -165,12 +165,6 @@ import {
   withResolved,
   withShown,
 } from './star-prompt'
-import {
-  clearCloudProjectsStore,
-  cloudProjectExternalUrl,
-  readCloudProjectsStore,
-  syncCloudProjects,
-} from './cloud-projects'
 import { handleDroppedFiles, unsupportedDropMessage } from './dropped-files'
 import { collectLaunchPaths } from './launch-paths'
 import { MAX_GENERATED_IMAGE_BYTES } from '@lerche/electron-utils/generated-images'
@@ -189,8 +183,6 @@ import {
   removeStarredFiles,
   addStarredFiles,
   replaceRecentFile,
-  registerAiIpc,
-  registerProjectIpc,
   setStarredGroup,
   toggleStarredFile,
   registerDocsIpc,
@@ -215,7 +207,101 @@ import { blankXlsxBuffer } from '@lerche/xlsx-gateway/gateway/csv-import-xlsx'
 import { blankPdfBuffer } from '../../../pdf/src/main/blank-pdf'
 import type { McpSettings } from './mcp/app-mcp'
 let mcpModule: typeof import('./mcp/app-mcp') | undefined
-const loadMcp = async () => (mcpModule ??= await import('./mcp/app-mcp'))
+let mcpRuntimeConfigured = false
+const loadMcp = async () => {
+  const mod = (mcpModule ??= await import('./mcp/app-mcp'))
+  if (!mcpRuntimeConfigured) {
+    mcpRuntimeConfigured = true
+    const docsControl = createDocsControl({
+      openBlankTab: () => openBlankDocsTabForMcp(),
+      authorizeSave: authorizeMcpDocWrite,
+      abandonBlankTab: (wcId) => {
+        if (tabManager) abandonBlankTabForMcp(tabManager.docsTabs(), wcId)
+      },
+    })
+    const slidesControl = createSlidesControl({
+      openBlankTab: () => openBlankSlidesTabForMcp(),
+      abandonBlankTab: (wcId) => {
+        if (tabManager) abandonBlankTabForMcp(tabManager.slidesTabs(), wcId)
+      },
+    })
+    const sheetsControl = createSheetsControl({
+      openBlankTab: () => openBlankSheetsTabForMcp(),
+      authorizeSave: authorizeMcpSheetWrite,
+      abandonBlankTab: (wcId) => abandonBlankSheetsTabForMcp(wcId),
+    })
+    const openTargetDeps: OpenTargetDeps = {
+      list: async () => [
+        ...((await tabManager?.openDocuments()) ?? []),
+        ...(await detachedOpenDocuments()),
+      ],
+      webContentsFor: (tabId) =>
+        tabManager?.webContentsForTab(tabId) ?? detachedWebContentsFor(tabId),
+      activate: (tabId) => {
+        if (!activateDetached(tabId)) tabManager?.activateTab(tabId)
+      },
+      revealWindow: (tabId) => {
+        const wc = tabManager?.webContentsForTab(tabId) ?? detachedWebContentsFor(tabId)
+        const detachedWin = wc ? detachedWindowForWebContents(wc.id) : undefined
+        if (detachedWin && !detachedWin.isDestroyed()) {
+          if (detachedWin.isMinimized()) detachedWin.restore()
+          detachedWin.show()
+          detachedWin.focus()
+        } else {
+          revealShellWindow()
+        }
+      },
+    }
+    const cliEntry = app.isPackaged
+      ? join(process.resourcesPath, 'cli', 'lerche.cjs')
+      : join(APPS_ROOT, '..', 'packages', 'cli', 'dist', 'lerche.cjs')
+    mod.configureMcpRuntime({
+      version: app.getVersion(),
+      defaultSaveDir,
+      openPath: (filePath) => {
+        openDocumentPath(filePath)
+        return true
+      },
+      docsControl,
+      slidesControl,
+      sheetsControl,
+      whiteboardControl: createWhiteboardControl(),
+      resolveWhiteboardTarget: createWhiteboardTargetResolver(openTargetDeps),
+      openDocumentsControl: createOpenDocumentsControl({
+        list: openTargetDeps.list,
+        webContentsFor: openTargetDeps.webContentsFor,
+        closeTab: (tabId) =>
+          closeDetachedWithoutPrompt(tabId) ||
+          (tabManager?.closeTabWithoutPrompt(tabId) ?? false),
+        defaultSaveDir,
+        docs: docsControl,
+        sheets: sheetsControl,
+        slides: slidesControl,
+        slidesDiscard: discardSlidesRecovery,
+        sheetsDiscard: discardSheetsRecovery,
+        markdown: {
+          read: markdownReadText,
+          save: markdownSaveToPath,
+          discard: markdownDiscardPendingAssets,
+        },
+        html: {
+          read: htmlReadText,
+          save: htmlSaveToPath,
+          discard: htmlDiscardPendingAssets,
+        },
+        whiteboard: {
+          read: async (wc) => boardReadout(await whiteboardBoard(wc)),
+          save: saveWhiteboardTo,
+          discard: discardWhiteboardRecovery,
+        },
+      }),
+      resolveTarget: createOpenTargetResolver(openTargetDeps),
+      logFilePath: join(app.getPath('userData'), 'mcp-log.txt'),
+      ...(existsSync(cliEntry) ? { cliRunner: bundledCliRunner() } : {}),
+    })
+  }
+  return mod
+}
 import { createCliRunner } from './mcp/cli-runner'
 // Lerche: voice control removed for faster pure-local startup
 import { DEFAULT_MCP_PORT } from './mcp/mcp-server'
@@ -4759,7 +4845,7 @@ function createShellWindow(): void {
       ) {
         stopSheetsSidecar()
       }
-    }, 60_000)
+    }, 20_000)
     idleSidecarTimer.unref?.()
   }
 
@@ -6486,18 +6572,11 @@ function registerHomeIpc(): void {
     if (action === 'starred') writeStarPrompt(withResolved(readStarPrompt()))
   })
 
-  const cloudProjectsStorePath = () => join(app.getPath('userData'), 'cloud-projects.json')
+  ipcMain.handle(HOME_CHANNELS.cloudProjectsCached, () => ({ projects: [], fetchedAt: 0 }))
 
-  ipcMain.handle(HOME_CHANNELS.cloudProjectsCached, () =>
-    readCloudProjectsStore(cloudProjectsStorePath()),
-  )
+  ipcMain.handle(HOME_CHANNELS.cloudProjects, () => ({ projects: [], fetchedAt: 0 }))
 
-  ipcMain.handle(HOME_CHANNELS.cloudProjects, () => syncCloudProjects(cloudProjectsStorePath()))
-
-  ipcMain.handle(HOME_CHANNELS.openCloudProject, (_event, projectUrl: unknown) => {
-    const url = cloudProjectExternalUrl(projectUrl)
-    if (url) void shell.openExternal(url)
-  })
+  ipcMain.handle(HOME_CHANNELS.openCloudProject, () => {})
 }
 
 function stringPaths(value: unknown): string[] {
@@ -7875,10 +7954,6 @@ async function installMainProcessProxy(): Promise<void> {
     }
   }
   if (!proxyUrl) return
-  // spawned gsk CLI children (login/search/…) do their own fetch and never see
-  // the dispatcher below — forward the proxy to them via env
-  const { setGskProxyUrl } = await import('@lerche/ai-search')
-  setGskProxyUrl(proxyUrl)
   try {
     const { setGlobalDispatcher } = await import('undici')
     // loopback stays direct: a Custom provider on 127.0.0.1 must not ride
@@ -7933,9 +8008,9 @@ app.on('second-instance', (_event, argv, _cwd, additionalData) => {
 
 installNavigationGuard(app)
 installContextMenu(app, () => contextMenuLabels(currentLang()))
-registerAiIpc()
 ipcMain.handle('ai:suggest-file-name', () => ({ ok: false, reason: 'disabled' }))
-registerProjectIpc()
+ipcMain.handle('ai:get-settings', () => ({ provider: 'lerche', providers: {}, gskToolsEnabled: false }))
+ipcMain.handle('ai:set-settings', () => undefined)
 registerDocsIpc()
 registerHomeIpc()
 registerIntegrationsIpc({
@@ -8264,6 +8339,17 @@ app.whenReady().then(async () => {
           }),
         })
       })
+    }
+
+    // Lazily auto-start local HTTP MCP server only when the user explicitly
+    // enabled it in Settings → Integrations (0 ms startup cost while disabled).
+    if (headlessArgv.kind === 'none') {
+      const mcp = currentMcpSettings()
+      if (mcp.enabled) {
+        void loadMcp()
+          .then((m) => m.applyMcpSettings(mcp))
+          .catch((err: unknown) => console.warn('[mcp] auto-start failed:', err))
+      }
     }
 
     startControlServer(

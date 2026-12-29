@@ -11,8 +11,33 @@ import { STROKE_WIDTH } from '../src/renderer/view-config'
 
 const RED: DrawRgb = [0.86, 0.22, 0.18]
 
+function ensureLocalStorage(): void {
+  if (typeof globalThis.localStorage?.clear === 'function') return
+  const store = new Map<string, string>()
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      get length() {
+        return store.size
+      },
+      clear: () => store.clear(),
+      getItem: (k: string) => store.get(k) ?? null,
+      key: (i: number) => [...store.keys()][i] ?? null,
+      removeItem: (k: string) => {
+        store.delete(k)
+      },
+      setItem: (k: string, v: string) => {
+        store.set(k, String(v))
+      },
+    },
+  })
+}
+
 describe('pen color and thickness kept across sessions', () => {
-  beforeEach(() => localStorage.clear())
+  beforeEach(() => {
+    ensureLocalStorage()
+    localStorage.clear()
+  })
 
   it('falls back to the defaults when nothing is stored', () => {
     expect(loadDrawColor(RED)).toEqual(RED)

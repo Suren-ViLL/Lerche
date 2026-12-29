@@ -82,9 +82,9 @@ describe('the author of a saved annotation', () => {
     })
   })
 
-  it('falls back to Lerche, still as a text string, when no author is known', async () => {
+  it('falls back to User, still as a text string, when no author is known', async () => {
     const authors = await savedAuthors()
-    expect(authors.get('Highlight')).toEqual(['Lerche'])
-    expect(authors.get('Ink')).toEqual(['Lerche'])
+    expect(authors.get('Highlight')).toEqual(['User'])
+    expect(authors.get('Ink')).toEqual(['User'])
   })
 })

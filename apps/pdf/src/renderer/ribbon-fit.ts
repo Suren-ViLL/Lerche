@@ -13,7 +13,7 @@ export const SPACING = ['ribbon-tight', 'ribbon-snug'] as const
 /** by ribbon tab (`data-ribbon-body`) */
 export const FIT_ORDERS: Readonly<Record<string, RibbonFitOrder>> = {
   home: fitOrder('document', 'zoom', 'edit', 'markup'),
-  annotate: fitOrder('protect', 'redact', 'line', 'draw', 'ai', 'markup'),
+  annotate: fitOrder('protect', 'redact', 'line', 'draw', 'markup'),
   edit: fitOrder('edit'),
   page: fitOrder('organize', 'pageSize', 'pages', 'rotate'),
   view: fitOrder('view', 'zoom', 'panels'),

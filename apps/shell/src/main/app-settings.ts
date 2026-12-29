@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 
 /**
  * Helpers for userData/app-settings.json — a flat JSON object holding
@@ -7,13 +7,35 @@ import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
  * Editor modules read the same file, so the shape must stay a plain object.
  */
 
+interface SettingsCacheEntry {
+  mtimeNs: bigint
+  size: bigint
+  ino: bigint
+  value: Record<string, unknown>
+}
+
+const settingsCache = new Map<string, SettingsCacheEntry>()
+
 export function readAppSettings(path: string): Record<string, unknown> {
   try {
+    const st = statSync(path, { bigint: true })
+    const cached = settingsCache.get(path)
+    if (
+      cached &&
+      cached.mtimeNs === st.mtimeNs &&
+      cached.size === st.size &&
+      cached.ino === st.ino
+    ) {
+      return { ...cached.value }
+    }
     const raw: unknown = JSON.parse(readFileSync(path, 'utf8'))
     if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-      return raw as Record<string, unknown>
+      const value = raw as Record<string, unknown>
+      settingsCache.set(path, { mtimeNs: st.mtimeNs, size: st.size, ino: st.ino, value })
+      return { ...value }
     }
   } catch {
+    settingsCache.delete(path)
     // missing or corrupt file: treat as empty settings
   }
   return {}
@@ -33,6 +55,17 @@ export function writeAppSettings(path: string, updates: Record<string, unknown>)
       flush: true,
     })
     renameSync(tempPath, path)
+    try {
+      const st = statSync(path, { bigint: true })
+      settingsCache.set(path, {
+        mtimeNs: st.mtimeNs,
+        size: st.size,
+        ino: st.ino,
+        value: settings,
+      })
+    } catch {
+      settingsCache.delete(path)
+    }
   } catch (error) {
     try {
       unlinkSync(tempPath)
