@@ -21,8 +21,9 @@ const mcpBlankSheet = section(
 
 describe('Home file creation is atomic', () => {
   it('publishes a blank spreadsheet through a temporary file without touching the default folder', () => {
-    expect(newSheetTab).toContain('await atomicWriteFile(backingPath, await blankXlsxBuffer())')
-    expect(newSheetTab).not.toContain('await atomicWriteFile(suggestedPath, await blankXlsxBuffer())')
+    expect(source).toContain('const sheetTemplate = cachedBlankBytes(() => blankXlsxBuffer())')
+    expect(newSheetTab).toContain('await atomicWriteFile(backingPath, await sheetTemplate())')
+    expect(newSheetTab).not.toContain('await atomicWriteFile(suggestedPath,')
     expect(newSheetTab).not.toMatch(/writeFileSync\(/)
   })
 
@@ -32,7 +33,8 @@ describe('Home file creation is atomic', () => {
   })
 
   it('publishes a blank PDF as an unsaved temp draft without touching the default folder', () => {
-    expect(newPdfTab).toContain('await createPdfDraftFile(app.getPath(\'temp\'), await blankPdfBuffer())')
+    expect(source).toContain('const pdfTemplate = cachedBlankBytes(blankPdfBuffer)')
+    expect(newPdfTab).toContain('await createPdfDraftFile(app.getPath(\'temp\'), await pdfTemplate())')
     expect(newPdfTab).not.toMatch(/writeFileSync\(/)
   })
 

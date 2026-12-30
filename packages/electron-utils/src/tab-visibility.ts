@@ -40,10 +40,10 @@ export function installTabVisibilityBridge(ipcRenderer: VisibilityIpcLike): () =
       new CustomEvent(TAB_VISIBILITY_EVENT, { detail: { visible: visible === true } }),
     )
   }
-  const onPressure = (_event: unknown, level: unknown): void => {
+  const onPressure = (_event: unknown, level: unknown, compactHeap = true): void => {
     if (typeof window === 'undefined' || !isMemoryPressureLevel(level)) return
     window.dispatchEvent(
-      new CustomEvent(TAB_MEMORY_PRESSURE_EVENT, { detail: { level } }),
+      new CustomEvent(TAB_MEMORY_PRESSURE_EVENT, { detail: { level, compactHeap } }),
     )
   }
   ipcRenderer.on(TAB_VISIBILITY_CHANNEL, onVis)
@@ -60,14 +60,14 @@ export function installTabVisibilityBridge(ipcRenderer: VisibilityIpcLike): () =
  * emergency trim).
  */
 export function onMemoryPressure(
-  handler: (level: MemoryPressureLevel) => void,
+  handler: (level: MemoryPressureLevel, compactHeap: boolean) => void,
 ): () => void {
   if (typeof window === 'undefined') return () => {}
   const listener = (event: Event): void => {
     const level = (event as CustomEvent<{ level?: unknown }>).detail?.level
     if (!isMemoryPressureLevel(level)) return
     try {
-      handler(level)
+      handler(level, (event as CustomEvent<{ compactHeap?: boolean }>).detail?.compactHeap !== false)
     } catch {
       // Best-effort cache trim must never break renderer execution.
     }
@@ -136,12 +136,12 @@ export function onTabHidden(onHidden: () => void, delayMs = 15_000): () => void 
       cancel()
     }
   }
-  const offPressure = onMemoryPressure((level) => {
+  const offPressure = onMemoryPressure((level, compactHeap) => {
     if (!isHidden || level === 'normal') return
     cancel()
     if (!trimmedWhileHidden || level === 'critical') {
-      runTrim(true)
-    } else {
+      runTrim(compactHeap)
+    } else if (compactHeap) {
       requestHiddenGc()
     }
   })

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Lerche 使用说明书 · v0.19.0（Windows 离线版）</title>
+  <title>Lerche 使用说明书 · v0.19.2（Windows 离线版）</title>
   <style>
     :root {
       --accent: #096958;
@@ -572,7 +572,7 @@
         <span class="brand-dot" aria-hidden="true"></span>
         <span>Lerche 使用说明书</span>
       </a>
-      <span class="ver-pill">v0.19.0 · Windows 离线版</span>
+      <span class="ver-pill">v0.19.2 · Windows 离线版</span>
       <div class="topbar-spacer"></div>
       <div class="search-box">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -589,7 +589,7 @@
   <div class="shell" id="top">
     <nav class="toc" aria-label="目录导航">
       <div class="toc-title">目录导航</div>
-      <a href="#quick-0190"><span class="toc-num">00</span>0.19.0 核心亮点与须知</a>
+      <a href="#quick-0192"><span class="toc-num">00</span>0.19.2 核心亮点与须知</a>
       <a href="#sec-home"><span class="toc-num">01</span>首页、标签页与文件管理</a>
       <a href="#sec-docs"><span class="toc-num">02</span>Docs 文字处理（Word）</a>
       <a href="#sec-sheets"><span class="toc-num">03</span>Sheets 电子表格（Excel）</a>
@@ -632,15 +632,16 @@
         </div>
       </section>
 
-      <!-- 00: Quick Start 0.19.0 -->
-      <section class="chapter" id="quick-0190">
+      <!-- 00: Quick Start 0.19.2 -->
+      <section class="chapter" id="quick-0192">
         <div class="chap-head">
           <span class="chap-tag">00</span>
-          <h2>v0.19.0 核心亮点与日常须知</h2>
+          <h2>v0.19.2 核心亮点与日常须知</h2>
         </div>
 
         <div class="callout">
-          <strong>0.19.0 重点升级（多标签动态内存架构彻底重构）：</strong>① <strong>同源渲染进程共享（<code>--process-per-site</code>）</strong>：同一类型文档（例如同时打开 8 个工作簿或 5 份 Word）自动共享 1 个编辑器渲染进程与 V8 字节码基座，多开同格式不再线性叠进程——8× 满载表格峰值内存直降 <strong>45.5%</strong>（<code>2,028 → 1,104 MiB</code>），渲染进程数由 <code>9</code> 降至 <code>2</code>；② <strong>全七板块未编辑空白草稿零开销占位</strong>：连续新建 10 个空白表格或跨七板块同开 14 个空白标签，未编辑后台草稿 <code>2.5 秒</code>自动折叠为 <code>~1 KB</code> 轻量占位、切回即原地瞬间还原，10× 空白表格稳定内存从 <code>2,348 MiB</code> 骤降至 <strong><code>518 MiB</code>（<code>-78.0%</code>，彻底 <code>O(1)</code> 平坦）</strong>，已输入内容的草稿严格受保护绝不折叠；③ <strong>静默三区动态内存调节器（绿/黄/红区）</strong>：取消僵硬定时强杀标签，低负载绿区零打扰，中高负载黄区（<code>&gt; 1.2 GiB</code> 工作集）优先执行无损缓存压缩与隐藏 V8 堆回收（7× 混合格式自动回落 <code>-191 MiB</code> 且 <code>0</code> 标签休眠），仅极端高载红区（<code>&gt; 2.5 GiB</code> 或系统可用内存 <code>&lt; 15%</code>）才逐一温和挂起最久未用的已保存干净标签；④ <strong>表格首包再瘦身 <code>421.5 KB</code></strong>：9 个非首屏弹窗改为按需懒加载，<code>xlsx-sidecar.exe</code> 仅在加载工作簿时启动且关表 20 秒自动回收。
+          <strong>0.19.1–0.19.2 重点升级（全套文件图标 + 全栈极致内存与启动压榨）：</strong>① <strong>恢复并锁定全部 9 枚 Windows 文件类型图标</strong>：默认由 Lerche 打开的文件在资源管理器中显示对应类型图标，选择其他默认应用的文件沿用原应用图标；打包与部署阶段强制执行 <code>verify-icons.cjs</code> 完整性校验，清理时请完整保留 <code>resources</code> 目录（程序关闭时 Windows 也会读取里面的 <code>*.ico</code>）；② <strong>首包直降 <code>9.45 MB</code>（21 种外语按需懒加载 + 离线主进程深度瘦身）</strong>：首页、Sheets、Docs、Slides 仅随首屏加载中文/英文基座，其余 21 种语言切换时毫秒级按需加载；同时 <code>lerche-app://</code> 协议改用原生零拷贝流式传输、主进程独立启用 V8 紧凑模式并懒加载 <code>undici</code> / <code>file-parse</code> / <code>JSZip</code>，渲染进程保持全速 JIT——实测单开空表 <code>571 MiB</code>、10× 空表 <code>513 MiB</code>、8× 满载公式工作簿 <code>718 MiB</code>（较 0.18.0 暴降 <code>64.6%</code>），冷启动与单表首开提速约 <code>40%</code>；③ <strong>批量多表前台优先分批加载 + 快速连建合并</strong>：多选 3 份以上表格时前台优先呈现、后台按序加载且点选即插队，连续快建空白表自第 3 个起合并重型引擎启动。
+          <p>如果此前出现白纸图标，请先关闭 Lerche，用 <code>0.19.2</code> 安装包覆盖安装到原位置，再刷新资源管理器；无需清空个人文件、重置默认应用或删除系统图标缓存。</p>
         </div>
 
         <div class="card-grid">
@@ -650,7 +651,15 @@
           </div>
           <div class="mini-card">
             <h4>静默动态内存调节策略</h4>
-            <p>同格式多标签自动共享渲染进程（全软件最多 7 个模块进程）；后台标签切出 <strong>5 秒</strong>即轻度释放可重建缓存，系统按内存压力绿/黄/红三区自动无损压缩与回收 V8 堆，所有表格关闭 <strong>20 秒</strong>后回收 <code>xlsx-sidecar.exe</code>。活动标签、固定标签、已编辑未保存文档、播音页面及有交互态的 HTML 页面始终受到严格保护。</p>
+            <p>未显示的页面会释放可重建缓存。内存紧张时，共享同一进程的标签合并回收请求。所有工作簿关闭后，表格后台进程会在空闲一段时间后退出。</p>
+          </div>
+          <div class="mini-card">
+            <h4>一次打开多个工作簿</h4>
+            <p>在“打开”对话框中按住 Ctrl 或 Shift 多选工作簿。一次打开三份以上表格时，最后一份优先显示，其他标签分批加载。想先看其中一份，直接点它的标签即可。可用内存不足时，待加载标签会等到点击时再打开。需要输入密码的文件请切到对应标签操作。</p>
+          </div>
+          <div class="mini-card">
+            <h4>连续新建与切回</h4>
+            <p>快速连续新建时，标签先出现，停下约半秒后加载最后一张空表。单独新建和主动点选标签无需等待这一间隔。不同空表各有独立名称和临时文件。等打开提示消失并看到单元格后再输入，首次保存时确认保存位置。</p>
           </div>
           <div class="mini-card">
             <h4>批量导出安全保护</h4>
@@ -1136,7 +1145,7 @@
       <section class="chapter" id="sec-layout">
         <div class="chap-head">
           <span class="chap-tag">12</span>
-          <h2>本机目录布局与防损坏安全机制（v0.19.0）</h2>
+          <h2>本机目录布局与防损坏安全机制（v0.19.2）</h2>
         </div>
 
         <div class="table-wrap">
@@ -1148,7 +1157,7 @@
               <tr>
                 <td><strong>主程序目录（D 盘）</strong></td>
                 <td><code>D:\Lerche\</code></td>
-                <td>程序本体 <code>Lerche.exe</code>（核心运行文件 + <code>resources\cli\</code> 离线 Skill 资源，合计 98 个文件，单 <code>app.asar</code> 封装）</td>
+                <td>程序本体 <code>Lerche.exe</code>、运行库、离线资源和 <code>resources\*.ico</code>（共 107 个运行文件）都属于安装内容。升级和清理时请完整保留新版文件。</td>
               </tr>
               <tr>
                 <td>↳ 运行配置与缓存</td>
@@ -1163,7 +1172,7 @@
               <tr>
                 <td><strong>工作区交付目录</strong></td>
                 <td><code>Office定制\</code></td>
-                <td>顶层保持精简 4 项：源码目录 <code>Lerche</code>、安装包 <code>Lerche Setup 0.19.0.exe</code>、<code>工作日志.md</code>、本说明书 <code>Lerche使用说明书.html</code></td>
+                <td>顶层保持精简 4 项：源码目录 <code>Lerche</code>、安装包 <code>Lerche Setup 0.19.2.exe</code>、<code>工作日志.md</code>、本说明书 <code>Lerche使用说明书.html</code></td>
               </tr>
             </tbody>
           </table>
@@ -1179,7 +1188,7 @@
       </section>
 
       <div class="footer-note">
-        Lerche v0.19.0 使用说明书 · 单文件离线版（零外链依赖，支持深浅色切换、章节筛选与 A4 打印导出）
+        Lerche v0.19.2 使用说明书 · 单文件离线版（零外链依赖，支持深浅色切换、章节筛选与 A4 打印导出）
       </div>
     </main>
   </div>

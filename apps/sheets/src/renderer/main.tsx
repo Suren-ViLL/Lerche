@@ -30,7 +30,7 @@ import {
   untilCellFontsLoaded,
 } from './cell-font-fallback'
 import { connectMeasurementUnit } from '@lerche/ui/use-measurement-unit'
-import { DATE_LOCALES, LocaleProvider, setModuleLang } from './i18n/locale'
+import { DATE_LOCALES, ensureLocale, LocaleProvider, setModuleLang } from './i18n/locale'
 import { separatorsForLocale, setNumberSeparators } from './number-separators'
 import { setRegionalFormat } from './regional-format'
 import type { DocTheme, UiTheme } from '../shared/desktop-api'
@@ -64,17 +64,22 @@ function applyDocumentTheme(theme: DocTheme): void {
 }
 
 // Canvas fillText never triggers @font-face downloads, so the bundled Carlito
-// faces (Calibri/Aptos aliases in styles.css) must be loaded before Univer's
-// first skeleton — MDW, wrap points, and #### overflow all measure with them.
-// The Office-font aliases load with each workbook (openLazyWorkbook).
+// Regular face (Calibri/Aptos alias in styles.css) must load before Univer's
+// first skeleton — MDW, wrap points, and #### overflow measure with it.
+// Secondary weights (bold/italic) warm in parallel without stalling first paint.
 async function loadCellFonts(): Promise<void> {
-  const loads: Promise<unknown>[] = [registerTextDingbatsFace()]
+  const critical: Promise<unknown>[] = [
+    registerTextDingbatsFace(),
+    document.fonts?.load?.('16px Calibri')?.catch(() => {}) ?? Promise.resolve(),
+    document.fonts?.load?.('16px Carlito')?.catch(() => {}) ?? Promise.resolve(),
+  ]
   for (const variant of ['', 'bold ', 'italic ', 'italic bold ']) {
     for (const family of ['Calibri', 'Aptos', "'Aptos Narrow'", 'Carlito']) {
-      loads.push(document.fonts?.load?.(`${variant}16px ${family}`)?.catch(() => {}) ?? [])
+      if (variant === '' && (family === 'Calibri' || family === 'Carlito')) continue
+      void document.fonts?.load?.(`${variant}16px ${family}`)?.catch(() => {})
     }
   }
-  await untilCellFontsLoaded(Promise.all(loads))
+  await untilCellFontsLoaded(Promise.all(critical))
 }
 
 async function bootstrap(): Promise<void> {
@@ -97,6 +102,7 @@ async function bootstrap(): Promise<void> {
   } catch {
     /* dev renderer without the preload bridge */
   }
+  await ensureLocale(lang)
   setModuleLang(lang)
   if (!headless) {
     setRegionalFormat(DATE_LOCALES[lang], numberLocale)

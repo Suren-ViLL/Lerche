@@ -1,12 +1,55 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { createI18n, htmlDir, htmlLang, type Lang, type Params } from '@lerche/i18n'
-import { strings } from './strings'
+import { createLazyI18n, htmlDir, htmlLang, type Lang, type Params } from '@lerche/i18n'
+import { zh as appZh } from './app/zh'
+import { en as appEn } from './app/en'
+import { zh as dialogZh } from './dialogs/zh'
+import { en as dialogEn } from './dialogs/en'
+import { zh as aiZh } from './ai/zh'
+import { en as aiEn } from './ai/en'
 
-const translate = createI18n(strings)
+type LazyLang = Exclude<Lang, 'zh' | 'en'>
 
-export type StringKey = keyof typeof strings.zh
+const eagerZh = { ...appZh, ...dialogZh, ...aiZh }
+const eagerEn = { ...appEn, ...dialogEn, ...aiEn }
+
+export type StringKey = keyof typeof eagerZh
 export type TFunc = (key: StringKey, params?: Params) => string
+type Dict = Record<StringKey, string>
+
+const mergeParts = (a: Record<string, string>, d: Record<string, string>, ai: Record<string, string>): Dict =>
+  ({ ...a, ...d, ...ai }) as Dict
+
+const LOADERS: Record<LazyLang, () => Promise<Dict>> = {
+  ja: () => Promise.all([import('./app/ja'), import('./dialogs/ja'), import('./ai/ja')]).then(([a, d, ai]) => mergeParts(a.ja, d.ja, ai.ja)),
+  ko: () => Promise.all([import('./app/ko'), import('./dialogs/ko'), import('./ai/ko')]).then(([a, d, ai]) => mergeParts(a.ko, d.ko, ai.ko)),
+  fr: () => Promise.all([import('./app/fr'), import('./dialogs/fr'), import('./ai/fr')]).then(([a, d, ai]) => mergeParts(a.fr, d.fr, ai.fr)),
+  de: () => Promise.all([import('./app/de'), import('./dialogs/de'), import('./ai/de')]).then(([a, d, ai]) => mergeParts(a.de, d.de, ai.de)),
+  es: () => Promise.all([import('./app/es'), import('./dialogs/es'), import('./ai/es')]).then(([a, d, ai]) => mergeParts(a.es, d.es, ai.es)),
+  th: () => Promise.all([import('./app/th'), import('./dialogs/th'), import('./ai/th')]).then(([a, d, ai]) => mergeParts(a.th, d.th, ai.th)),
+  id: () => Promise.all([import('./app/id'), import('./dialogs/id'), import('./ai/id')]).then(([a, d, ai]) => mergeParts(a.id, d.id, ai.id)),
+  ru: () => Promise.all([import('./app/ru'), import('./dialogs/ru'), import('./ai/ru')]).then(([a, d, ai]) => mergeParts(a.ru, d.ru, ai.ru)),
+  ar: () => Promise.all([import('./app/ar'), import('./dialogs/ar'), import('./ai/ar')]).then(([a, d, ai]) => mergeParts(a.ar, d.ar, ai.ar)),
+  pt: () => Promise.all([import('./app/pt'), import('./dialogs/pt'), import('./ai/pt')]).then(([a, d, ai]) => mergeParts(a.pt, d.pt, ai.pt)),
+  it: () => Promise.all([import('./app/it'), import('./dialogs/it'), import('./ai/it')]).then(([a, d, ai]) => mergeParts(a.it, d.it, ai.it)),
+  pl: () => Promise.all([import('./app/pl'), import('./dialogs/pl'), import('./ai/pl')]).then(([a, d, ai]) => mergeParts(a.pl, d.pl, ai.pl)),
+  cs: () => Promise.all([import('./app/cs'), import('./dialogs/cs'), import('./ai/cs')]).then(([a, d, ai]) => mergeParts(a.cs, d.cs, ai.cs)),
+  nl: () => Promise.all([import('./app/nl'), import('./dialogs/nl'), import('./ai/nl')]).then(([a, d, ai]) => mergeParts(a.nl, d.nl, ai.nl)),
+  ms: () => Promise.all([import('./app/ms'), import('./dialogs/ms'), import('./ai/ms')]).then(([a, d, ai]) => mergeParts(a.ms, d.ms, ai.ms)),
+  he: () => Promise.all([import('./app/he'), import('./dialogs/he'), import('./ai/he')]).then(([a, d, ai]) => mergeParts(a.he, d.he, ai.he)),
+  hi: () => Promise.all([import('./app/hi'), import('./dialogs/hi'), import('./ai/hi')]).then(([a, d, ai]) => mergeParts(a.hi, d.hi, ai.hi)),
+  'zh-TW': () => Promise.all([import('./app/zh-TW'), import('./dialogs/zh-TW'), import('./ai/zh-TW')]).then(([a, d, ai]) => mergeParts(a.zhTW, d.zhTW, ai.zhTW)),
+  vi: () => Promise.all([import('./app/vi'), import('./dialogs/vi'), import('./ai/vi')]).then(([a, d, ai]) => mergeParts(a.vi, d.vi, ai.vi)),
+  tr: () => Promise.all([import('./app/tr'), import('./dialogs/tr'), import('./ai/tr')]).then(([a, d, ai]) => mergeParts(a.tr, d.tr, ai.tr)),
+  hu: () => Promise.all([import('./app/hu'), import('./dialogs/hu'), import('./ai/hu')]).then(([a, d, ai]) => mergeParts(a.hu, d.hu, ai.hu)),
+}
+
+const { translate, ensure: ensureLocale } = createLazyI18n(
+  { zh: eagerZh, en: eagerEn },
+  (lang) => LOADERS[lang](),
+)
+
+export { ensureLocale }
 
 /**
  * Explicit-language translator, for callers that must not follow `moduleLang`:
@@ -93,16 +136,25 @@ const LocaleContext = createContext<Lang>('zh')
 
 export function LocaleProvider({ initial, children }: { initial: Lang; children: ReactNode }) {
   const [lang, setLang] = useState<Lang>(initial)
-  useEffect(
-    () =>
-      window.desktopApi.onLanguageChanged((next) => {
+  useEffect(() => {
+    let alive = true
+    void ensureLocale(initial).then(() => {
+      if (alive && initial !== 'zh' && initial !== 'en') setLang((prev) => prev)
+    })
+    const off = window.desktopApi.onLanguageChanged((next) => {
+      void ensureLocale(next).then(() => {
+        if (!alive) return
         setModuleLang(next)
         document.documentElement.lang = htmlLang(next)
         document.documentElement.dir = htmlDir(next)
         setLang(next)
-      }),
-    [],
-  )
+      })
+    })
+    return () => {
+      alive = false
+      off()
+    }
+  }, [initial])
   return <LocaleContext.Provider value={lang}>{children}</LocaleContext.Provider>
 }
 

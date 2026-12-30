@@ -37,6 +37,13 @@ export default defineConfig({
             fileName: 'bootstrap.js',
             source: [
               'try {',
+              "  const v8 = require('node:v8')",
+              "  v8.setFlagsFromString('--optimize-for-size')",
+              "  v8.setFlagsFromString('--expose-gc')",
+              "  const gc = require('node:vm').runInNewContext('gc')",
+              "  if (typeof gc === 'function') globalThis.__lercheMainGc = gc",
+              '} catch {}',
+              'try {',
               "  const { app } = require('electron')",
               "  const cache = require('node:module').enableCompileCache",
               "  if (app.isPackaged && cache) cache(require('node:path').join(app.getPath('userData'), 'v8-compile-cache'))",

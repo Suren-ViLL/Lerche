@@ -4,7 +4,7 @@ import { htmlDir, htmlLang, type Lang } from '@lerche/i18n'
 import { App } from './App'
 import { installKeyLayer } from './key-layer'
 import { setAuthorName } from './author-name'
-import { LocaleProvider, setModuleLang } from './i18n/locale'
+import { ensureLocale, LocaleProvider, setModuleLang } from './i18n/locale'
 import type { DocTheme, UiTheme } from '../shared/ipc'
 import '@lerche/ui/tokens.css'
 import '@lerche/ui/word-glyph.css'
@@ -64,6 +64,7 @@ async function bootstrap(): Promise<void> {
   } catch {
     /* dev renderer without the preload bridge */
   }
+  await ensureLocale(lang)
   setModuleLang(lang)
   document.documentElement.lang = htmlLang(lang)
   document.documentElement.dir = htmlDir(lang)

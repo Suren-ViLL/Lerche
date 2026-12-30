@@ -226,5 +226,41 @@ export function createI18n<D extends Record<string, string>>(dicts: LangDicts<D>
   }
 }
 
+export interface LazyI18n<D extends Record<string, string>> {
+  translate: (lang: Lang, key: keyof D, params?: Params) => string
+  ensure: (lang: Lang) => Promise<void>
+}
+
+/**
+ * Lazy counterpart to `createI18n`: bundles only `zh` + `en` eagerly into the
+ * renderer entry chunk and dynamically loads any of the remaining 21 locales
+ * on demand before first render or on language switch.
+ */
+export function createLazyI18n<D extends Record<string, string>>(
+  eager: { zh: D; en: Record<keyof D, string> },
+  load: (lang: Exclude<Lang, 'zh' | 'en'>) => Promise<Record<keyof D, string>>,
+): LazyI18n<D> {
+  const dicts: Partial<Record<Lang, Record<keyof D, string>>> = { zh: eager.zh, en: eager.en }
+  const inflight = new Map<Lang, Promise<void>>()
+  const ensure = (lang: Lang): Promise<void> => {
+    if (dicts[lang]) return Promise.resolve()
+    const pending = inflight.get(lang)
+    if (pending) return pending
+    const p = load(lang as Exclude<Lang, 'zh' | 'en'>)
+      .then((dict) => {
+        dicts[lang] = dict
+      })
+      .catch(() => {})
+      .finally(() => inflight.delete(lang))
+    inflight.set(lang, p)
+    return p
+  }
+  const translate = (lang: Lang, key: keyof D, params?: Params): string => {
+    const text = dicts[lang]?.[key] ?? eager.en[key] ?? eager.zh[key] ?? String(key)
+    return format(platformShortcuts(text), params)
+  }
+  return { translate, ensure }
+}
+
 export * from './font-names'
 export * from './common-ribbon'

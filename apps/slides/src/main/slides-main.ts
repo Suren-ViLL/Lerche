@@ -68,7 +68,7 @@ import {
   captureScreenSource,
   listScreenSources,
 } from '@lerche/electron-utils'
-import { createMainProcessProxyDispatcher } from '@lerche/electron-utils/main-proxy'
+// Lerche: main-proxy (undici) lazy-loaded only when a proxy is configured
 import {
   equationLatex,
   readDeckProperties,
@@ -8422,7 +8422,10 @@ export function installSlidesMenu(): void {
 async function applyMainProcessProxy(): Promise<void> {
   const setDispatcher = async (proxyUrl: string) => {
     try {
-      const { setGlobalDispatcher } = await import('undici')
+      const [{ setGlobalDispatcher }, { createMainProcessProxyDispatcher }] = await Promise.all([
+        import('undici'),
+        import('@lerche/electron-utils/main-proxy'),
+      ])
       // loopback stays direct: a Custom provider on 127.0.0.1 must not ride
       // the proxy as an absolute-form request (lerche#2084)
       setGlobalDispatcher(await createMainProcessProxyDispatcher(proxyUrl))

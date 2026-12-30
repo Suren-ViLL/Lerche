@@ -580,7 +580,10 @@ import {
   type VisualArrangeContext,
   type VisualDialogKind,
 } from './visual-arrange-actions'
-import { VisualDialog, type SizeDialogResult } from './VisualDialogs'
+import type { SizeDialogResult } from './VisualDialogs'
+const VisualDialog = lazy(() =>
+  import('./VisualDialogs').then((m) => ({ default: m.VisualDialog })),
+)
 
 import {
   cellImageAddAt,
@@ -691,7 +694,12 @@ import {
   isEditableFileVisual,
   isEditableShape,
 } from './WorkbookVisuals'
-import { ChartFormatPane, SelectDataDialog } from './ChartPanels'
+const ChartFormatPane = lazy(() =>
+  import('./ChartPanels').then((m) => ({ default: m.ChartFormatPane })),
+)
+const SelectDataDialog = lazy(() =>
+  import('./ChartPanels').then((m) => ({ default: m.SelectDataDialog })),
+)
 import { handleSheetsControl, type ControlRequest } from './control'
 
 // Source sheet id of an in-flight copy-sheet command; the next insert-sheet
@@ -731,6 +739,21 @@ const FILTER_ECHO_COMMANDS: ReadonlySet<string> = new Set([
   'sheet.command.set-worksheet-activate',
   'sheet.operation.set-worksheet-active',
 ])
+
+// Chromium can suspend animation frames indefinitely in a background view.
+// The first viewport is data work: allow a timer to win, but never install twice.
+function scheduleInitialViewport(load: () => void): void {
+  let done = false
+  const run = () => {
+    if (done) return
+    done = true
+    window.cancelAnimationFrame(frame)
+    window.clearTimeout(timer)
+    load()
+  }
+  const frame = window.requestAnimationFrame(run)
+  const timer = window.setTimeout(run, 120)
+}
 
 export function App({
   queuedWorkbookAtBoot = false,
@@ -1510,9 +1533,14 @@ export function App({
   const aiSettingsRef = useRef<AiSettings | null>(null)
   aiSettingsRef.current = aiSettings
 
+  // The offline shell exposes no providers or project store. Do not request
+  // chat transcripts or a cloud login on every workbook mount and focus.
+  const hasChatBackend = Boolean(aiSettings && Object.keys(aiSettings.providers ?? {}).length)
+
   /** gsk login state for the cloud-tools gate (refreshed on mount and window focus) */
   const gskLoggedInRef = useRef(false)
   useEffect(() => {
+    if (!hasChatBackend) return
     let alive = true
     const refresh = () => {
       void window.desktopApi
@@ -1528,7 +1556,7 @@ export function App({
       alive = false
       window.removeEventListener('focus', refresh)
     }
-  }, [])
+  }, [hasChatBackend])
   const [aiBusy, setAiBusy] = useState(false)
   // Display history survives restarts via localStorage; the AgentLoop's model
   // context does not, so restored turns are read-only transcript.
@@ -1632,7 +1660,7 @@ export function App({
   // ── One-time migration: import legacy localStorage history into project-store ──
   useEffect(() => {
     const api = (window as Window & { projectApi?: typeof window.projectApi }).projectApi
-    if (!api) return
+    if (!api || !hasChatBackend) return
     const raw = localStorage.getItem(CHAT_STORAGE_KEY)
     if (!raw) return
     try {
@@ -1688,12 +1716,12 @@ export function App({
     } catch {
       localStorage.removeItem(CHAT_STORAGE_KEY)
     }
-  }, [])
+  }, [hasChatBackend])
 
   // ── project-store: resolve chatId and load history when a workbook opens ──
   useEffect(() => {
     const api = (window as Window & { projectApi?: typeof window.projectApi }).projectApi
-    if (!api) return
+    if (!api || !hasChatBackend) return
     const continues = chatContinuesRef.current
     chatContinuesRef.current = false
     const previous = chatRefIdsRef.current
@@ -1763,7 +1791,7 @@ export function App({
       .catch(() => {
         /* silent */
       })
-  }, [workbookFile?.sessionId])
+  }, [workbookFile?.sessionId, hasChatBackend])
 
   const persistChatMessage = (
     role: 'user' | 'assistant',
@@ -5888,7 +5916,8 @@ export function App({
     applyDefinedNames(univerRef.current, selected, state)
     const runtime = univerRef.current
     if (runtime) {
-      requestAnimationFrame(() => {
+      scheduleInitialViewport(() => {
+        if (lazyWorkbookRef.current !== state || univerRef.current !== runtime) return
         const workbook = runtime.univerAPI.getActiveWorkbook()
         if (!workbook) {
           opts?.onInitialRangeLoaded?.()
@@ -6651,34 +6680,36 @@ export function App({
         </div>
       )}
       {visualDialog && visualDialogTarget && (
-        <VisualDialog
-          kind={visualDialog.kind}
-          visual={visualDialogTarget}
-          frame={
-            lazyWorkbookRef.current
-              ? visualFrameInfo(lazyWorkbookRef.current, visualDialogTarget.id)
-              : null
-          }
-          onApply={(changes) => {
-            const state = lazyWorkbookRef.current
-            const runtime = univerRef.current
-            if (visualDialog.kind === 'size') {
-              const { size, editAs } = changes as SizeDialogResult
-              const edit =
-                size && state && runtime
-                  ? frameChangeEdit(state, runtime, visualDialogTarget, size)
-                  : null
-              if (!edit && !editAs) return
-              shapeEditRef.current(visualDialogTarget.id, {
-                ...edit,
-                ...(editAs ? { editAs } : {}),
-              })
-              return
+        <Suspense fallback={null}>
+          <VisualDialog
+            kind={visualDialog.kind}
+            visual={visualDialogTarget}
+            frame={
+              lazyWorkbookRef.current
+                ? visualFrameInfo(lazyWorkbookRef.current, visualDialogTarget.id)
+                : null
             }
-            shapeEditRef.current(visualDialogTarget.id, changes as ShapeEditChanges)
-          }}
-          onClose={() => setVisualDialog(null)}
-        />
+            onApply={(changes) => {
+              const state = lazyWorkbookRef.current
+              const runtime = univerRef.current
+              if (visualDialog.kind === 'size') {
+                const { size, editAs } = changes as SizeDialogResult
+                const edit =
+                  size && state && runtime
+                    ? frameChangeEdit(state, runtime, visualDialogTarget, size)
+                    : null
+                if (!edit && !editAs) return
+                shapeEditRef.current(visualDialogTarget.id, {
+                  ...edit,
+                  ...(editAs ? { editAs } : {}),
+                })
+                return
+              }
+              shapeEditRef.current(visualDialogTarget.id, changes as ShapeEditChanges)
+            }}
+            onClose={() => setVisualDialog(null)}
+          />
+        </Suspense>
       )}
       {viewImage && (
         <ImageViewer
@@ -6696,23 +6727,27 @@ export function App({
         />
       )}
       {chartDialog && chartDialogTarget && chartDialog.kind === 'format' && (
-        <ChartFormatPane
-          chart={chartDialogTarget.chart}
-          element={
-            chartElement?.visualId === chartDialogTarget.visualId ? chartElement.element : null
-          }
-          onEdit={(edit) => chartEditRef.current(chartDialog.editKey, edit)}
-          onClose={() => setChartDialog(null)}
-        />
+        <Suspense fallback={null}>
+          <ChartFormatPane
+            chart={chartDialogTarget.chart}
+            element={
+              chartElement?.visualId === chartDialogTarget.visualId ? chartElement.element : null
+            }
+            onEdit={(edit) => chartEditRef.current(chartDialog.editKey, edit)}
+            onClose={() => setChartDialog(null)}
+          />
+        </Suspense>
       )}
       {chartDialog && chartDialogTarget && chartDialog.kind === 'select-data' && (
-        <SelectDataDialog
-          chart={chartDialogTarget.chart}
-          supported={chartDialogTarget.supported}
-          readVector={(range) => chartVectorRef.current(chartDialog.editKey, range)}
-          onApply={(edit) => chartEditRef.current(chartDialog.editKey, edit)}
-          onClose={() => setChartDialog(null)}
-        />
+        <Suspense fallback={null}>
+          <SelectDataDialog
+            chart={chartDialogTarget.chart}
+            supported={chartDialogTarget.supported}
+            readVector={(range) => chartVectorRef.current(chartDialog.editKey, range)}
+            onApply={(edit) => chartEditRef.current(chartDialog.editKey, edit)}
+            onClose={() => setChartDialog(null)}
+          />
+        </Suspense>
       )}
       <ExcelShell
         openingWorkbook={openingWorkbook}

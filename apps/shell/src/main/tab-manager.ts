@@ -81,7 +81,13 @@ import {
 
 /** Lightweight metadata allowing an untouched blank draft to collapse to ~1 KB while backgrounded
  *  and seamlessly recreate its editor view when the user returns to the tab. */
+export interface PreparedBlank {
+  revive: () => { view: WebContentsView; filePath?: string }
+  discard: () => void
+}
+
 export interface BlankDraftSpec {
+  prepare?: () => Promise<PreparedBlank>
   /** Reserved suggested save path (Sheets / PDF) kept unique while collapsed */
   suggestedPath?: string
   /** Initial default folder (Whiteboard) */
@@ -124,6 +130,7 @@ interface TabRecord {
   blankDraft?: BlankDraftSpec
   /** blank draft currently held as a ~1 KB placeholder (`view` is null, visibly normal in strip) */
   blankPlaceholder?: boolean
+  prepared?: PreparedBlank
   /** short grace timer before collapsing a backgrounded untouched blank draft */
   blankCollapseTimer?: ReturnType<typeof setTimeout>
 }
@@ -197,11 +204,14 @@ export class TabManager {
     shellWindow.on('closed', () => {
       // Electron leaves child WebContentsView renderers alive after the window closes.
       this.discardSpareSheetsView()
+      if (this.batchTimer) clearTimeout(this.batchTimer)
+      if (this.burstTimer) clearTimeout(this.burstTimer)
       for (const tab of this.tabs) {
         if (tab.blankCollapseTimer) {
           clearTimeout(tab.blankCollapseTimer)
           tab.blankCollapseTimer = undefined
         }
+        tab.prepared?.discard()
         const view = tab.view
         tab.view = null
         if (view) destroyView(tab.kind, view)
@@ -519,6 +529,34 @@ export class TabManager {
     return id
   }
 
+  private burstTimer?: ReturnType<typeof setTimeout>
+  private lastNewSheet = 0
+  private rapidSheets = 0
+
+  // Only a sustained burst defers the engine. Single opens and explicit
+  // selection always mount immediately. Every tab owns its own blank file.
+  openFreshSheet(title: string, draft: BlankDraftSpec, prepared: PreparedBlank, path: string): void {
+    const now = Date.now()
+    this.rapidSheets = now - this.lastNewSheet < 650 ? this.rapidSheets + 1 : 1
+    this.lastNewSheet = now
+    if (this.rapidSheets < 3) {
+      this.openSheetsTab(path, { title, blankDraft: draft })
+      return
+    }
+    const id = `t${this.nextId++}`
+    this.insertTab({ id, title, kind: 'sheets', view: null, blankPlaceholder: true,
+      blankDraft: draft, prepared, lastActiveAt: now })
+    this.activateTab(id, true)
+    this.collapseBackgroundBlankDrafts(id)
+    if (this.burstTimer) clearTimeout(this.burstTimer)
+    this.burstTimer = setTimeout(() => {
+      this.burstTimer = undefined
+      if (this.activeId === id && this.tabs.some((t) => t.id === id && t.blankPlaceholder)) {
+        this.activateTab(id)
+      }
+    }, 450)
+  }
+
   openSheetsTab(
     openPath?: string,
     options?: { newBlank?: boolean; blankDraft?: BlankDraftSpec; title?: string },
@@ -624,6 +662,38 @@ export class TabManager {
     })
     this.onChanged()
     return id
+  }
+
+  private batchTimer?: ReturnType<typeof setTimeout>
+  private readonly batchQueue = new Set<string>()
+
+  // Stage workbook startup across idle intervals instead of booting all
+  // engines in a single turn. Selecting a pending tab bypasses this queue.
+  stageWorkbook(id: string): void {
+    this.batchQueue.add(id)
+    if (this.batchTimer) return
+    const pump = (): void => {
+      this.batchTimer = undefined
+      if (this.shellWindow.isDestroyed()) return
+      if (freemem() < 1536 * 1024 * 1024) {
+        this.batchQueue.clear()
+        return
+      }
+      for (const next of this.batchQueue) {
+        this.batchQueue.delete(next)
+        const tab = this.tabs.find((t) => t.id === next)
+        if (!tab?.dormant || this.closingIds.has(next)) continue
+        try {
+          this.reviveTab(tab)
+          this.onChanged()
+        } catch (err) {
+          console.warn('[shell] deferred workbook failed to start', err)
+        }
+        break
+      }
+      if (this.batchQueue.size) this.batchTimer = setTimeout(pump, 800)
+    }
+    this.batchTimer = setTimeout(pump, 1250)
   }
 
   /** Home is the tab on screen */
@@ -747,14 +817,14 @@ export class TabManager {
     return id
   }
 
-  activateTab(id: string): void {
+  activateTab(id: string, deferBlank = false): void {
     const target = this.tabs.find((t) => t.id === id)
     if (!target) return
     if (target.blankCollapseTimer) {
       clearTimeout(target.blankCollapseTimer)
       target.blankCollapseTimer = undefined
     }
-    if (target.blankPlaceholder) this.reviveBlankTab(target)
+    if (target.blankPlaceholder && !deferBlank) this.reviveBlankTab(target)
     else if (target.dormant) this.reviveTab(target)
     const now = Date.now()
     const previous = this.tabs.find((t) => t.id === this.activeId)
@@ -1067,6 +1137,7 @@ export class TabManager {
     if (idx < 0) return
     if (this.htmlFullScreenId === id) this.htmlFullScreenId = null
     const [removed] = this.tabs.splice(idx, 1)
+    removed.prepared?.discard()
     if (removed.blankCollapseTimer) {
       clearTimeout(removed.blankCollapseTimer)
       removed.blankCollapseTimer = undefined
@@ -1159,11 +1230,17 @@ export class TabManager {
 
   /** rebuild a sleeping tab's view from its file, in place; the caller shows it */
   private reviveTab(tab: TabRecord): void {
+    this.batchQueue.delete(tab.id)
     const view = createViewFor(tab.kind, tab.filePath)
     if (!view) return
     this.shellWindow.contentView.addChildView(view)
     view.setVisible(false)
     this.trackHtmlFullScreen(view)
+    // A staged sheet needs a meaningful first viewport even before selection.
+    if (tab.kind === 'sheets') {
+      const bounds = this.contentBounds()
+      if (isSettledRect(bounds)) view.setBounds(bounds)
+    }
     tab.view = view
     tab.dormant = false
     tab.lastActiveAt = Date.now()
@@ -1203,6 +1280,22 @@ export class TabManager {
       tab.blankDraft = undefined
       return false
     }
+    // Prepare the replacement off the UI thread. Keep the original view if
+    // preparation fails, the tab changed, or an edit arrived during the write.
+    let prepared: PreparedBlank | undefined
+    if (tab.blankDraft?.prepare) {
+      try {
+        prepared = await tab.blankDraft.prepare()
+        if (await this.tabIsDirty(tab)) {
+          prepared.discard()
+          return false
+        }
+      } catch (err) {
+        prepared?.discard()
+        console.warn('[shell] keeping live draft after failed preparation', err)
+        return false
+      }
+    }
     if (
       tab.view !== checkedView ||
       tab.id === this.activeId ||
@@ -1215,8 +1308,10 @@ export class TabManager {
       tab.pinned ||
       this.closingIds.has(tab.id)
     ) {
+      prepared?.discard()
       return false
     }
+    tab.prepared = prepared
     const view = tab.view!
     tab.view = null
     tab.blankPlaceholder = true
@@ -1261,7 +1356,17 @@ export class TabManager {
   private reviveBlankTab(tab: TabRecord): void {
     let view: WebContentsView | null = null
     let revivedPath: string | undefined
-    if (tab.blankDraft?.revive) {
+    if (tab.prepared) {
+      try {
+        const result = tab.prepared.revive()
+        view = result.view
+        revivedPath = result.filePath
+        tab.prepared = undefined
+      } catch (err) {
+        console.warn('[shell] keeping blank placeholder for retry', err)
+        return
+      }
+    } else if (tab.blankDraft?.revive) {
       const result = tab.blankDraft.revive()
       if (result) {
         view = result.view
@@ -1338,12 +1443,40 @@ export class TabManager {
     return slept
   }
 
+  private readonly lastCompaction = new Map<number, number>()
+  private lastMainGc = 0
+
+  private compactMainHeap(now: number): void {
+    if (now - this.lastMainGc < 15_000) return
+    const gc = (globalThis as { __lercheMainGc?: () => void }).__lercheMainGc
+    if (typeof gc !== 'function') return
+    this.lastMainGc = now
+    try {
+      gc()
+    } catch {
+      /* best-effort */
+    }
+  }
+
   private dispatchMemoryPressure(level: MemoryPressureLevel): void {
+    // Views share a V8 isolate under process-per-site. Trim each view, but avoid
+    // a series of stop-the-world collections in the user's foreground editor.
+    const now = Date.now()
+    if (level !== 'normal') this.compactMainHeap(now)
+    for (const [pid, at] of this.lastCompaction) {
+      if (now - at >= 30_000) this.lastCompaction.delete(pid)
+    }
+    const active = this.tabs.find((tab) => tab.id === this.activeId)?.view?.webContents
+    const activePid = active && !active.isDestroyed() ? active.getOSProcessId?.() : undefined
     for (const tab of this.tabs) {
       if (tab.id === this.activeId || !this.isLive(tab) || !tab.view) continue
       const wc = tab.view.webContents
       if (level !== 'normal') wc.setBackgroundThrottling(true)
-      wc.send?.(TAB_MEMORY_PRESSURE_CHANNEL, level)
+      const pid = wc.getOSProcessId?.() ?? 0
+      const compact = level !== 'normal' && pid > 0 && !this.lastCompaction.has(pid) &&
+        (pid !== activePid || level === 'critical')
+      if (compact) this.lastCompaction.set(pid, now)
+      wc.send?.(TAB_MEMORY_PRESSURE_CHANNEL, level, compact)
     }
   }
 

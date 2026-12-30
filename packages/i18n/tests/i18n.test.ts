@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   createI18n,
+  createLazyI18n,
   format,
   htmlDir,
   htmlLang,
@@ -254,6 +255,28 @@ describe('createI18n', () => {
     expect(partial('fr', 'c')).toBe('zh-c')
     expect(partial('fr', 'd' as 'a')).toBe('d')
     expect(partial('vi', 'a')).toBe('en-a')
+  })
+})
+
+describe('createLazyI18n', () => {
+  it('serves zh and en synchronously and loads other languages on demand', async () => {
+    let calls = 0
+    const lazy = createLazyI18n(
+      { zh: { hello: '你好 {name}' }, en: { hello: 'Hello {name}' } },
+      async (lang) => {
+        calls++
+        return { hello: lang === 'ja' ? 'こんにちは {name}' : 'Bonjour {name}' }
+      },
+    )
+    expect(lazy.translate('zh', 'hello', { name: '世界' })).toBe('你好 世界')
+    expect(lazy.translate('en', 'hello', { name: 'world' })).toBe('Hello world')
+    // Before ensure('ja'), gracefully falls back to en without throwing
+    expect(lazy.translate('ja', 'hello', { name: '世界' })).toBe('Hello 世界')
+    await Promise.all([lazy.ensure('ja'), lazy.ensure('ja')])
+    expect(calls).toBe(1)
+    expect(lazy.translate('ja', 'hello', { name: '世界' })).toBe('こんにちは 世界')
+    await lazy.ensure('zh')
+    expect(calls).toBe(1)
   })
 })
 

@@ -14,7 +14,7 @@ import {
 } from 'node:fs'
 import { readFile, readdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
-import JSZip from 'jszip'
+import type JSZip from 'jszip'
 import { classifySkill, parseSkillFrontmatter } from '@lerche/agent-core'
 import { getUiLang } from '@lerche/i18n'
 import type { FoundSkill, RecommendedSkill } from '../shared/found-skill'
@@ -260,7 +260,8 @@ const S_IFLNK = 0o120000
 export async function importSkillZip(zipPath: string, userDataDir: string): Promise<FoundSkill> {
   let zip: JSZip
   try {
-    zip = await JSZip.loadAsync(readFileSync(zipPath))
+    const { default: JSZipCtor } = await import('jszip')
+    zip = await JSZipCtor.loadAsync(readFileSync(zipPath))
   } catch {
     throw new Error('the file is not a zip archive')
   }

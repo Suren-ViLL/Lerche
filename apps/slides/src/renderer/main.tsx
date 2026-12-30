@@ -4,7 +4,7 @@ import { htmlDir, htmlLang, type Lang } from '@lerche/i18n'
 import { App } from './App'
 import { installCanvasKerning } from './canvas-kerning'
 import { AudienceView } from './components/AudienceView'
-import { LocaleProvider, setModuleLang } from './i18n/locale'
+import { ensureLocale, LocaleProvider, setModuleLang } from './i18n/locale'
 import type { UiTheme } from '../shared/ipc'
 import '@lerche/ui/tokens.css'
 import '@lerche/ui/screentip.css'
@@ -68,6 +68,7 @@ async function bootstrap(): Promise<void> {
   } catch {
     /* dev renderer without the preload bridge */
   }
+  await ensureLocale(lang)
   setModuleLang(lang)
   document.documentElement.lang = htmlLang(lang)
   document.documentElement.dir = htmlDir(lang)

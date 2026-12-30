@@ -1000,6 +1000,11 @@ const config = {
     ],
     extraResources: [
       {
+        from: 'build',
+        to: '.',
+        filter: [...new Set(FILE_ASSOCIATIONS.map(({ icon }) => icon + '.ico'))],
+      },
+      {
         from: WIN_SIDECAR,
         to: 'native/xlsx-sidecar.exe',
       },
@@ -1173,6 +1178,12 @@ const config = {
     }
   },
   afterPack: async (context) => {
+    if (context.electronPlatformName === 'win32') {
+      require('./build/verify-icons.cjs')(context.appOutDir, FILE_ASSOCIATIONS)
+      // A local unpacked Electron distribution includes development-only files.
+      rmSync(join(context.appOutDir, 'resources', 'default_app.asar'), { force: true })
+      rmSync(join(context.appOutDir, 'version'), { force: true })
+    }
     // Lerche: remove 19+ MB Chromium license HTML bloat from packaged root.
     rmSync(join(context.appOutDir, 'LICENSES.chromium.html'), { force: true })
     // Lerche: prune 51 unused Chromium locale .pak files (~42 MB), keeping only Chinese & English.

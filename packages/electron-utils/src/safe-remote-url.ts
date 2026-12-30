@@ -13,7 +13,7 @@
 import { lookup } from 'node:dns/promises'
 import type { LookupAddress, LookupOptions } from 'node:dns'
 import { BlockList, isIP } from 'node:net'
-import { Agent, fetch as undiciFetch, getGlobalDispatcher, type Dispatcher } from 'undici'
+import type { Dispatcher } from 'undici'
 
 /**
  * Non-public address ranges. BlockList does the range math and maps
@@ -245,7 +245,7 @@ const PROXY_DISPATCHER_SYMBOLS: ReadonlySet<string> = new Set([
   'tunnel proxy',
 ])
 
-function globalDispatcherRoutesThroughProxy(): boolean {
+function globalDispatcherRoutesThroughProxy(getGlobalDispatcher: () => unknown): boolean {
   const d: unknown = getGlobalDispatcher()
   if (d === null || typeof d !== 'object') return false
   return Object.getOwnPropertySymbols(d).some((s) =>
@@ -272,6 +272,7 @@ export async function fetchWithSsrfGuard(
   options: FetchWithSsrfGuardOptions = {},
 ): Promise<Response | null> {
   const { maxRedirects = 5, headers, signal, fetchImpl } = options
+  const { Agent, fetch: undiciFetch, getGlobalDispatcher } = await import('undici')
   // maxRedirects arrives from callers (CLI flags, IPC-adjacent config): an
   // Infinity value would follow redirects forever, so normalize to 0..10.
   const hopBudget = Number.isFinite(maxRedirects)
@@ -288,7 +289,7 @@ export async function fetchWithSsrfGuard(
       redirect: 'manual',
     }
     let dispatcher: Dispatcher | undefined
-    if (!target.literal && !globalDispatcherRoutesThroughProxy()) {
+    if (!target.literal && !globalDispatcherRoutesThroughProxy(getGlobalDispatcher)) {
       // A forward proxy resolves at its own exit, so pinning is neither
       // possible (the proxy owns the connection) nor meaningful — when the
       // shell has installed one via setGlobalDispatcher, let the hop ride it

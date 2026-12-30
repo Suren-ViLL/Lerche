@@ -85,7 +85,7 @@ import {
   isBesideDocument,
   sharedPathGrants,
 } from '@lerche/electron-utils'
-import { createMainProcessProxyDispatcher } from '@lerche/electron-utils/main-proxy'
+// Lerche: main-proxy (undici) lazy-loaded only when a proxy is configured
 import { fetchRemoteTable } from '@lerche/electron-utils/remote-table'
 import { createI18n, getUiLang, type Lang, normalizeLang, setUiLang } from '@lerche/i18n'
 import { ProjectStore } from '@lerche/project-store'
@@ -108,7 +108,7 @@ import {
   looksLikeSpreadsheetMlXml,
   transcodeSpreadsheetMlToUtf8,
 } from '@lerche/xlsx-gateway/gateway/html-import-xlsx'
-import { parseFileToText } from '@lerche/file-parse'
+// Lerche: @lerche/file-parse lazy-loaded on attachment read
 import type { CellEdit, SheetStructuralOps } from '@lerche/xlsx-gateway/gateway/xlsx-gateway'
 import {
   readArchiveEntriesText,
@@ -2987,6 +2987,7 @@ async function extractAttachmentText(filePath: string): Promise<string> {
   const cached = attachmentTextCache.get(filePath)
   if (cached && cached.stamp === stamp) return cached.text
   if (stat.size > ATTACHMENT_MAX_BYTES) throw new Error(tm('errFileTooLarge'))
+  const { parseFileToText } = await import('@lerche/file-parse')
   const parsed = await parseFileToText(filePath)
   if (!parsed.ok || parsed.kind !== 'text' || parsed.text == null) {
     throw new Error(parsed.error ?? tm('errParseFailed'))
@@ -5742,7 +5743,10 @@ export {
 async function applyMainProcessProxy(): Promise<void> {
   const setDispatcher = async (proxyUrl: string) => {
     try {
-      const { setGlobalDispatcher } = await import('undici')
+      const [{ setGlobalDispatcher }, { createMainProcessProxyDispatcher }] = await Promise.all([
+        import('undici'),
+        import('@lerche/electron-utils/main-proxy'),
+      ])
       // loopback stays direct: a Custom provider on 127.0.0.1 must not ride
       // the proxy as an absolute-form request (lerche#2084)
       setGlobalDispatcher(await createMainProcessProxyDispatcher(proxyUrl))

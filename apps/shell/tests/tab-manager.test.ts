@@ -1524,6 +1524,76 @@ describe('tab sleep (background renderers released to free memory)', () => {
 })
 
 describe('untouched blank draft zero-cost placeholders', () => {
+  it('does not start a staged workbook twice when selected or closed before its turn', async () => {
+    vi.useFakeTimers()
+    try {
+      const a = manager.addBackgroundTab('sheets', '/tmp/a.xlsx')
+      const b = manager.addBackgroundTab('sheets', '/tmp/b.xlsx')
+      manager.stageWorkbook(a)
+      manager.stageWorkbook(b)
+      manager.activateTab(b)
+      await manager.closeTab(a)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(createSheetsView).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('discards a pending replacement if the user reactivates the original', async () => {
+    const discard = vi.fn()
+    const revive = vi.fn()
+    const id = manager.openSheetsTab('/tmp/first.xlsx', {
+      blankDraft: { prepare: async () => {
+        manager.activateTab(id)
+        return { discard, revive }
+      } },
+    })
+    const original = lastCreatedView(createSheetsView)
+    manager.openSheetsTab('/tmp/second.xlsx')
+    expect(await manager.collapseBlankTab(id)).toBe(false)
+    expect(discard).toHaveBeenCalledOnce()
+    expect(revive).not.toHaveBeenCalled()
+    expect(original.webContents.close).not.toHaveBeenCalled()
+  })
+
+  it('keeps changes arriving while a draft is being prepared', async () => {
+    const discard = vi.fn()
+    const id = manager.openSheetsTab('/tmp/input.xlsx', {
+      blankDraft: { prepare: async () => {
+        sheetsPendingEditCount.mockReturnValue(1)
+        return { discard, revive: vi.fn() }
+      } },
+    })
+    const original = lastCreatedView(createSheetsView)
+    manager.openSheetsTab('/tmp/next.xlsx')
+    expect(await manager.collapseBlankTab(id)).toBe(false)
+    expect(discard).toHaveBeenCalledOnce()
+    expect(original.webContents.close).not.toHaveBeenCalled()
+  })
+
+  it('starts only the settled sheet in a burst and discards unused files on close', async () => {
+    vi.useFakeTimers()
+    try {
+      const discard = vi.fn()
+      const revive = vi.fn(() => ({
+        view: createSheetsView({ includeAiHandlers: false, openingWorkbook: true }) as never,
+      }))
+      for (let i = 0; i < 6; i++) {
+        manager.openFreshSheet('book' + i, {}, { discard, revive }, '/tmp/book' + i + '.xlsx')
+        await vi.advanceTimersByTimeAsync(300)
+      }
+      expect(revive).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(revive).toHaveBeenCalledOnce()
+      const skipped = manager.list().find((t) => t.title === 'book3')!
+      await manager.closeTab(skipped.id)
+      expect(discard).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('immediately collapses previous untouched blank sheets when opening new blank sheets and revives on activation', async () => {
     let reviveCount = 0
     const openBlankSheet = (name: string) => {

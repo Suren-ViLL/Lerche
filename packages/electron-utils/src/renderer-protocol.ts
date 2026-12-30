@@ -1,6 +1,7 @@
-import { protocol } from 'electron'
+import { net, protocol } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import {
   DOCX_MEDIA_SCHEME_PRIVILEGE,
   SLIDE_MEDIA_SCHEME_PRIVILEGE,
@@ -64,6 +65,17 @@ export function installRendererProtocol(roots: Record<string, string>): void {
     const generated = resolveGeneratedImageFile(request.url)
     const file = generated ?? resolveRendererFile(table, request.url)
     if (!file) return new Response(null, { status: 404 })
+    if (typeof net?.fetch === 'function') {
+      try {
+        const res = await net.fetch(pathToFileURL(file).href)
+        if (!res.ok) return new Response(null, { status: res.status })
+        const headers = new Headers(res.headers)
+        headers.set('Content-Type', contentTypeFor(file))
+        return new Response(res.body, { status: res.status, headers })
+      } catch {
+        return new Response(null, { status: 404 })
+      }
+    }
     try {
       const data = await readFile(file)
       // Zero-copy view over the Buffer's slice avoids duplicating multi-MB bundles on startup.

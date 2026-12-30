@@ -42,7 +42,7 @@ import {
 } from '@lerche/electron-utils'
 import { createI18n, getUiLang } from '@lerche/i18n'
 // Lerche: AI image generation & web search removed for offline pure-local mode
-import { parseFileToText } from '@lerche/file-parse'
+// Lerche: @lerche/file-parse lazy-loaded on attachment read
 // Lerche: html2docx + ElectronBrowserDriver lazy-loaded on Export as Word
 import { atomicWriteFile } from './atomic-write'
 import {
@@ -834,6 +834,7 @@ async function extractAttachmentText(filePath: string): Promise<string> {
   const cached = attachmentTextCache.get(filePath)
   if (cached && cached.stamp === stamp) return cached.text
   if (stat.size > ATTACHMENT_MAX_BYTES) throw new Error(tm('errFileTooLarge'))
+  const { parseFileToText } = await import('@lerche/file-parse')
   const parsed = await parseFileToText(filePath)
   if (!parsed.ok || parsed.kind !== 'text' || parsed.text == null) {
     throw new Error(parsed.error ?? tm('errParseFailed'))

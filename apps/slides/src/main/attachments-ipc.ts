@@ -14,7 +14,7 @@ import {
   sharedPathGrants,
 } from '@lerche/electron-utils'
 import { sessions } from './session-state'
-import { parseFileToText } from '@lerche/file-parse'
+// Lerche: @lerche/file-parse lazy-loaded on attachment read
 import type {
   AttachmentAddResult,
   AttachmentImageResult,
@@ -148,6 +148,7 @@ async function extractAttachmentText(filePath: string): Promise<string> {
   const cached = attachmentTextCache.get(filePath)
   if (cached && cached.stamp === stamp) return cached.text
   if (stat.size > ATTACHMENT_MAX_BYTES) throw new Error(tm('errFileTooLarge'))
+  const { parseFileToText } = await import('@lerche/file-parse')
   const parsed = await parseFileToText(filePath)
   if (!parsed.ok || parsed.kind !== 'text' || parsed.text == null) {
     throw new Error(parsed.error ?? tm('errParseFailed'))

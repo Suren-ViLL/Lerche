@@ -2,7 +2,6 @@ import { WHITEBOARD_NAME } from '../../../whiteboard/src/shared/name'
 import { execSync } from 'node:child_process'
 import {
   existsSync,
-  mkdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -11,7 +10,7 @@ import {
 } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { basename, dirname, extname, join, resolve } from 'node:path'
-import { mkdtemp, rm, writeFile, readdir, lstat } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile, readdir, lstat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import {
   BrowserWindow,
@@ -117,7 +116,7 @@ import {
   writePdfDefaultZoom,
   tileWindows,
 } from '@lerche/electron-utils'
-import { createMainProcessProxyDispatcher } from '@lerche/electron-utils/main-proxy'
+// Lerche: main-proxy (undici) lazy-loaded only if an explicit proxy is configured
 import {
   readAppSettings,
   writeAppSetting,
@@ -509,7 +508,7 @@ import { homeCliContext, runHomeCli, type HomeCliDeps } from './home-cli'
 import { sanitizeFileBase } from './mcp/tools/document-tools'
 import { runHeadlessExport, type HeadlessExporters } from './headless-export'
 import { tabKeyAction } from './tab-keys'
-import { TabManager } from './tab-manager'
+import { TabManager, type PreparedBlank } from './tab-manager'
 import { tabMenuTemplate, type TabMenuActions, isProgramFile } from './tab-menu'
 import { runTabDocumentAction, type TabDocumentAction } from './tab-document-actions'
 import { duplicateDocumentFile } from './tab-duplicate'
@@ -5330,53 +5329,59 @@ function routeDocumentPath(
  * file to edit, hence the backing workbook rather than the in-memory blank grid.
  * Falls back to a file in the default folder, then to the in-memory blank tab.
  */
-function writeTempAtomicallySync(targetPath: string, bytes: Uint8Array): void {
-  const staging = `${targetPath}.${randomUUID()}.tmp`
-  writeFileSync(staging, bytes)
-  renameSync(staging, targetPath)
+function cachedBlankBytes(build: () => Promise<Buffer>): () => Promise<Buffer> {
+  let pending: Promise<Buffer> | undefined
+  return () => (pending ??= build().catch((err) => {
+    pending = undefined
+    throw err
+  }))
 }
 
-function makeBlankSheetReviver(suggestedPath: string, blankBytes: Uint8Array) {
-  return () => {
-    try {
-      const nextTempDir = join(app.getPath('temp'), 'lerche-imports', randomUUID())
-      mkdirSync(nextTempDir, { recursive: true })
-      const nextBacking = join(nextTempDir, basename(suggestedPath))
-      writeTempAtomicallySync(nextBacking, blankBytes)
-      markSheetsUnsavedNew(nextBacking, suggestedPath, nextTempDir)
-      markSheetsUntitledPath(nextBacking)
+// Only the immutable bytes are shared. Editing and recovery use unique paths.
+const sheetTemplate = cachedBlankBytes(() => blankXlsxBuffer())
+const pdfTemplate = cachedBlankBytes(blankPdfBuffer)
+
+function preparedSheet(suggestedPath: string, tempDir: string, backingPath: string): PreparedBlank {
+  return {
+    discard: () => {
+      unmarkSheetsUnsavedNew(backingPath)
+      void rm(tempDir, { recursive: true, force: true }).catch(() => {})
+    },
+    revive: () => {
       const view = createSheetsView({ includeAiHandlers: false, openingWorkbook: true })
-      queueWorkbookForView(view.webContents, nextBacking)
+      markSheetsUnsavedNew(backingPath, suggestedPath, tempDir)
+      markSheetsUntitledPath(backingPath)
+      queueWorkbookForView(view.webContents, backingPath)
       startQueuedWorkbookNudge()
-      return { view, filePath: nextBacking }
-    } catch (err) {
-      console.warn('[shell] blank sheet revive failed, opening in-memory blank view:', err)
-      return { view: createSheetsView({ includeAiHandlers: false, openingWorkbook: false }) }
-    }
+      return { view, filePath: backingPath }
+    },
   }
 }
 
-function makeBlankPdfReviver(
+async function prepareSheet(suggestedPath: string): Promise<PreparedBlank> {
+  const dir = join(app.getPath('temp'), 'lerche-imports', randomUUID())
+  const path = join(dir, basename(suggestedPath))
+  await mkdir(dir, { recursive: true })
+  const prepared = preparedSheet(suggestedPath, dir, path)
+  try {
+    await atomicWriteFile(path, await sheetTemplate())
+    return prepared
+  } catch (err) {
+    prepared.discard()
+    throw err
+  }
+}
+
+async function preparePdf(
   reservation: { readonly reservationId: string; readonly suggestedPath: string },
-  blankBytes: Uint8Array,
-) {
-  return () => {
-    try {
-      const tempDir = join(
-        app.getPath('temp'),
-        'lerche-pdf-drafts',
-        `${process.pid}-${randomUUID()}`,
-      )
-      mkdirSync(tempDir, { recursive: true })
-      const tempPath = join(tempDir, `${randomUUID()}.pdf`)
-      writeTempAtomicallySync(tempPath, blankBytes)
-      return {
-        view: createPdfView(tempPath, { ...reservation, tempPath, tempDir }),
-      }
-    } catch (err) {
-      console.warn('[shell] blank PDF revive failed:', err)
-      return null
-    }
+): Promise<PreparedBlank> {
+  const root = app.getPath('temp')
+  const backing = await createPdfDraftFile(root, await pdfTemplate())
+  return {
+    revive: () => ({ view: createPdfView(backing.tempPath, { ...reservation, ...backing }) }),
+    discard: () => {
+      void cleanupPdfDraftTemp(backing.tempPath, backing.tempDir, root).catch(() => {})
+    },
   }
 }
 
@@ -5397,29 +5402,35 @@ async function newSheetTab(recoverAs?: string): Promise<void> {
   try {
     // under the import root so the session-close cleanup removes it like an import copy
     const tempDir = join(app.getPath('temp'), 'lerche-imports', randomUUID())
-    mkdirSync(tempDir, { recursive: true })
     const backingPath = join(tempDir, basename(suggestedPath))
     // reserve the name before the first await so a second new tab picks another;
     // the first Save As starts from the name the file would have had
     markSheetsUnsavedNew(backingPath, suggestedPath, tempDir)
     try {
-      await atomicWriteFile(backingPath, await blankXlsxBuffer())
+      await mkdir(tempDir, { recursive: true })
+      await atomicWriteFile(backingPath, await sheetTemplate())
     } catch (err) {
       unmarkSheetsUnsavedNew(backingPath)
+      void rm(tempDir, { recursive: true, force: true }).catch(() => {})
       throw err
     }
     // eligible for content-derived auto-rename after the first AI generation
     markSheetsUntitledPath(backingPath)
-    const blankDraft = recoverAs
-      ? undefined
-      : {
-          suggestedPath,
-          revive: makeBlankSheetReviver(suggestedPath, await blankXlsxBuffer()),
-        }
-    tabManager?.openSheetsTab(backingPath, {
-      title: basename(suggestedPath),
-      ...(blankDraft ? { blankDraft } : {}),
-    })
+    if (!tabManager) {
+      unmarkSheetsUnsavedNew(backingPath)
+      void rm(tempDir, { recursive: true, force: true }).catch(() => {})
+      return
+    }
+    if (recoverAs) {
+      tabManager.openSheetsTab(backingPath, { title: basename(suggestedPath) })
+    } else {
+      tabManager.openFreshSheet(
+        basename(suggestedPath),
+        { suggestedPath, prepare: () => prepareSheet(suggestedPath) },
+        preparedSheet(suggestedPath, tempDir, backingPath),
+        backingPath,
+      )
+    }
     startQueuedWorkbookNudge()
     // no recent-file entry yet: there is no user-visible file until it is saved
     recordStarPromptDocOpen()
@@ -5613,14 +5624,14 @@ async function newPdfTab(): Promise<void> {
   )
   let backing: { tempPath: string; tempDir: string } | null = null
   try {
-    backing = await createPdfDraftFile(app.getPath('temp'), await blankPdfBuffer())
+    backing = await createPdfDraftFile(app.getPath('temp'), await pdfTemplate())
     if (!tabManager) throw new Error('Lerche window is not ready')
     tabManager.openPdfTab(backing.tempPath, {
       title: basename(reservation.suggestedPath),
       draft: { ...reservation, ...backing },
       blankDraft: {
         suggestedPath: reservation.suggestedPath,
-        revive: makeBlankPdfReviver(reservation, await blankPdfBuffer()),
+        prepare: () => preparePdf(reservation),
       },
     })
     recordStarPromptDocOpen()
@@ -5955,7 +5966,7 @@ function registerHomeIpc(): void {
       if (result.filePaths.length > 0) {
         // user picked them through the dialog: grant for this view's reads
         sharedPathGrants().grant(event.sender.id, result.filePaths)
-        for (const path of result.filePaths) openDocumentPath(path)
+        openDocumentBatch(result.filePaths)
       }
     }
   })
@@ -7077,7 +7088,7 @@ async function openFileViaDialog(): Promise<void> {
     filters: [{ name: tm('filterSupported'), extensions: OPEN_DIALOG_EXTENSIONS }],
     properties: ['openFile', 'multiSelections'],
   })
-  if (!result.canceled) for (const path of result.filePaths) openDocumentPath(path)
+  if (!result.canceled) openDocumentBatch(result.filePaths)
 }
 
 function buildHomeMenu(whiteboard = false): void {
@@ -8011,6 +8022,8 @@ function installDockMenu(): void {
 let proxyBootstrap: Promise<void> = Promise.resolve()
 
 async function installMainProcessProxy(): Promise<void> {
+  // Pure-offline mode: skip system proxy probing & undici load on startup unless explicitly enabled.
+  if (process.env.LERCHE_ENABLE_MAIN_PROXY !== '1') return
   let proxyUrl = [
     process.env.HTTPS_PROXY,
     process.env.https_proxy,
@@ -8032,7 +8045,10 @@ async function installMainProcessProxy(): Promise<void> {
   }
   if (!proxyUrl) return
   try {
-    const { setGlobalDispatcher } = await import('undici')
+    const [{ setGlobalDispatcher }, { createMainProcessProxyDispatcher }] = await Promise.all([
+      import('undici'),
+      import('@lerche/electron-utils/main-proxy'),
+    ])
     // loopback stays direct: a Custom provider on 127.0.0.1 must not ride
     // the proxy as an absolute-form request (lerche#2084)
     setGlobalDispatcher(await createMainProcessProxyDispatcher(proxyUrl))
@@ -8057,10 +8073,25 @@ function revealShellWindow(): void {
   shellWindow?.focus()
 }
 
-function openLaunchPaths(paths: readonly string[]): void {
+function openDocumentBatch(paths: readonly string[]): boolean {
+  const stage = paths.length >= 3 && paths.every((p) => XLSX_RE.test(p))
+  let last = stage ? paths.length - 1 : -1
+  while (last >= 0 && !existsSync(paths[last]!)) last--
   let opened = false
-  for (const filePath of paths) opened = openDocumentPath(filePath) || opened
-  if (!opened) tabManager?.openHomeTab()
+  for (const [i, path] of paths.entries()) {
+    const background = i < last
+    if (!openDocumentPath(path, undefined, background)) continue
+    opened = true
+    if (background && tabManager) {
+      const id = tabManager.findSheetsTabByPath(path)
+      if (id) tabManager.stageWorkbook(id)
+    }
+  }
+  return opened
+}
+
+function openLaunchPaths(paths: readonly string[]): void {
+  if (!openDocumentBatch(paths)) tabManager?.openHomeTab()
 }
 
 // On macOS a file opened from Finder is not in argv; it arrives via the open-file event (before ready).
@@ -8088,6 +8119,7 @@ installContextMenu(app, () => contextMenuLabels(currentLang()))
 ipcMain.handle('ai:suggest-file-name', () => ({ ok: false, reason: 'disabled' }))
 ipcMain.handle('ai:get-settings', () => ({ provider: 'lerche', providers: {}, gskToolsEnabled: false }))
 ipcMain.handle('ai:set-settings', () => undefined)
+ipcMain.handle('ai:gsk-status', () => ({ loggedIn: false, available: false }))
 registerDocsIpc()
 registerHomeIpc()
 registerIntegrationsIpc({
@@ -8171,7 +8203,8 @@ app.commandLine.appendSwitch('disable-background-networking')
 if (process.env.LERCHE_DISABLE_PROCESS_PER_SITE !== '1') {
   app.commandLine.appendSwitch('process-per-site')
 }
-// Allow hidden tabs under Yellow/Red dynamic memory pressure to compact V8 heap pages back to OS.
+// Allow hidden tabs under Yellow/Red dynamic memory pressure to compact V8 heap pages back to OS
+// while keeping foreground editor renderers at full V8 JIT speed (main process runs compact mode via bootstrap.js).
 app.commandLine.appendSwitch('js-flags', '--expose-gc')
 app.whenReady().then(async () => {
   // No editor needs device capture or location. Only the top-level editor
@@ -8514,7 +8547,9 @@ function disarmOnceRestoredLoaded(
 ): void {
   const completedWrite = plan.completedWrite
   if (!completedWrite) return
-  const created = (tabManager?.list() ?? []).map((tab) => tab.id).filter((id) => !knownTabs.has(id))
+  const created = (tabManager?.list() ?? [])
+    .filter((tab) => !tab.dormant && !knownTabs.has(tab.id))
+    .map((tab) => tab.id)
   const release = scheduleRestoreRelease({
     write: () => {
       pendingRestoreRelease = null

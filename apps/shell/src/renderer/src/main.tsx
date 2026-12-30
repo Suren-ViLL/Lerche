@@ -2,7 +2,7 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { htmlDir, htmlLang } from '@lerche/i18n'
 import { AppFrame } from './AppFrame'
-import { LocaleProvider } from './locale'
+import { ensureLocale, LocaleProvider } from './locale'
 import '@lerche/ui/tokens.css'
 import '@lerche/ui/screentip.css'
 import '@lerche/ui/dropdown.css'
@@ -24,7 +24,8 @@ document.body.classList.add(IS_MAC ? 'mac' : 'overlay-title-bar')
 void Promise.all([
   window.aiOffice.getLanguage(),
   window.aiOffice.getTheme().catch(() => 'system' as const),
-]).then(([lang, theme]) => {
+]).then(async ([lang, theme]) => {
+  await ensureLocale(lang)
   document.documentElement.lang = htmlLang(lang)
   document.documentElement.dir = htmlDir(lang)
   // apply theme attribute before first paint to avoid flash
